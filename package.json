@@ -1,0 +1,50 @@
+{
+  "name": "showtracker",
+  "version": "0.1.0",
+  "description": "Weekly calendar for anime and TV shows: aired episodes, delays, progress and MyAnimeList / Trakt sync",
+  "main": "main.js",
+  "private": true,
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win nsis portable"
+  },
+  "devDependencies": {
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0"
+  },
+  "author": "ShowTracker",
+  "build": {
+    "appId": "io.github.showtracker",
+    "productName": "ShowTracker",
+    "files": [
+      "main.js",
+      "preload.js",
+      "src/**/*",
+      "credentials.json",
+      "package.json",
+      "LICENSE"
+    ],
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "win": {
+      "icon": "build/icon.ico",
+      "target": [
+        "nsis",
+        "portable"
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "ShowTracker-Setup-${version}.${ext}",
+      "shortcutName": "ShowTracker"
+    },
+    "portable": {
+      "artifactName": "ShowTracker-Portable-${version}.${ext}"
+    }
+  }
+}
