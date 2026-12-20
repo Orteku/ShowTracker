@@ -1,3 +1,5 @@
+<p align="center"><img src="src/renderer/logo.svg" width="120" alt=""></p>
+
 # ShowTracker
 
 **English** · [Español](README.es.md)

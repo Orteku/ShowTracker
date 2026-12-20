@@ -29,7 +29,8 @@ a { color: var(--accent); }
 /* ---------- Header ---------- */
 .top { display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--panel); }
 .logo { font-size: 17px; margin: 0 8px 0 0; white-space: nowrap; letter-spacing: .2px; }
-.logo span { color: var(--accent); }
+.logo { display: flex; align-items: center; gap: 8px; }
+.logo img { height: 20px; width: auto; }
 .add { flex: 1; display: flex; gap: 6px; min-width: 200px; }
 .add input { flex: 1; min-width: 0; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; }
 .add input:focus { border-color: var(--accent); outline: none; }

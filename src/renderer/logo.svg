@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="580" height="340" viewBox="3 15 58 34" role="img" aria-labelledby="name">
+  <title id="name">ShowTracker</title>
+  <g fill="#718DFF">
+    <path id="S" d="M31.25 16 H11 A7 7 0 0 0 4 23 V28.5 A7 7 0 0 0 11 35.5 H29.5 A1.5 1.5 0 0 1 31 37 V39 A1.5 1.5 0 0 1 29.5 40.5 H13 V48 H31 A7 7 0 0 0 38 41 V35.5 A7 7 0 0 0 31 28.5 H12.5 A1.5 1.5 0 0 1 11 27 V25 A1.5 1.5 0 0 1 12.5 23.5 H31.25 Q32 23.5 32 22.75 V16.75 Q32 16 31.25 16Z"/>
+    <path id="T" d="M34.75 16 H59.25 Q60 16 60 16.75 V22.75 Q60 23.5 59.25 23.5 H50.75 V39 H43.25 V23.5 H34.75 Q34 23.5 34 22.75 V16.75 Q34 16 34.75 16Z"/>
+  </g>
+  <rect id="watched" x="4" y="40.5" width="7.5" height="7.5" rx="1.5" fill="#48D68A"/>
+  <rect id="pending" x="43.25" y="40.5" width="7.5" height="7.5" rx="1.5" fill="#FFBC38"/>
+</svg>
