@@ -1158,6 +1158,7 @@ function onUpdateState(s) {
   }
 }
 window.api.onUpdate(onUpdateState);
+window.api.onMaximized((v) => document.documentElement.classList.toggle('maximized', v));
 
 /* ================= Boot ================= */
 

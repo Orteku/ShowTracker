@@ -32,4 +32,5 @@ contextBridge.exposeInMainWorld('api', {
   updateCheck: call('update:check'),
   updateInstall: call('update:install'),
   onUpdate: (fn) => ipcRenderer.on('update:state', (_e, s) => fn(s)),
+  onMaximized: (fn) => ipcRenderer.on('win:maximized', (_e, v) => fn(v)),
 });

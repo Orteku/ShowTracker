@@ -34,6 +34,10 @@ function createWindow() {
   win = new BrowserWindow({
     width: b?.width || 1440, height: b?.height || 900, x: visible ? b.x : undefined, y: visible ? b.y : undefined,
     minWidth: 720, minHeight: 500, backgroundColor: '#101114', title: 'ShowTracker', autoHideMenuBar: true,
+    // No Windows title bar: the app header is the title bar, with the native window buttons drawn over its
+    // right end (transparent, so the header and its top edge show through).
+    titleBarStyle: 'hidden',
+    titleBarOverlay: { color: '#00000000', symbolColor: '#9097a3', height: 48 },
     icon: path.join(__dirname, 'src/renderer/icon.png'),
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },
   });
@@ -42,6 +46,10 @@ function createWindow() {
   win.webContents.setWindowOpenHandler(({ url }) => { openSafe(url); return { action: 'deny' }; });
   win.webContents.on('will-navigate', (e, url) => { if (!url.startsWith('file:')) { e.preventDefault(); openSafe(url); } });
   win.webContents.on('context-menu', (_e, p) => showContextMenu(p));
+  // Windows draws no top edge for this kind of window, so the page draws it (not while maximized).
+  const sendMax = () => win.webContents.send('win:maximized', win.isMaximized());
+  win.on('maximize', sendMax); win.on('unmaximize', sendMax);
+  win.webContents.on('did-finish-load', sendMax);
   const remember = () => {
     data.settings.maximized = win.isMaximized();
     if (!win.isMaximized() && !win.isMinimized()) data.settings.bounds = win.getBounds();

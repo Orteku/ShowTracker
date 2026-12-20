@@ -1,6 +1,6 @@
 {
   "name": "showtracker",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Weekly calendar for anime and TV shows: aired episodes, delays, progress and MyAnimeList / Trakt sync",
   "main": "main.js",
   "private": true,

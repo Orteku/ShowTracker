@@ -27,12 +27,17 @@ code { background: var(--panel-2); padding: 1px 5px; border-radius: 4px; user-se
 a { color: var(--accent); }
 
 /* ---------- Header ---------- */
-.top { display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--panel); }
+/* The header doubles as the window's title bar: drag it to move the window, double-click to maximize.
+   The right padding leaves room for the native window buttons (Window Controls Overlay). */
+.top { border-top: 1px solid #414142; display: flex; align-items: center; gap: 10px; height: 48px; padding: 0 16px; padding-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) + 8px); background: var(--panel); -webkit-app-region: drag; app-region: drag; }
+.top input, .top button, .top select { -webkit-app-region: no-drag; app-region: no-drag; }
+/* Top window edge, the same grey Windows uses for the other three sides. */
+.maximized .top { border-top-color: transparent; }
 .logo { font-size: 17px; margin: 0 8px 0 0; white-space: nowrap; letter-spacing: .2px; }
 .logo { display: flex; align-items: center; gap: 8px; }
 .logo img { height: 20px; width: auto; }
 .add { flex: 1; display: flex; gap: 6px; min-width: 200px; }
-.add input { flex: 1; min-width: 0; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; }
+.add input { flex: 1; min-width: 0; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 6px 12px; }
 .add input:focus { border-color: var(--accent); outline: none; }
 .seg { display: flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
 .seg button { background: none; border: 0; padding: 7px 12px; color: var(--muted); }
@@ -228,3 +233,4 @@ legend { padding: 0 6px; color: var(--muted); font-size: 12.5px; }
 .info-logo { margin-left: 8px; padding: 2px; border: 0; border-radius: 6px; background: none; display: grid; place-items: center; }
 .info-logo .site-ic { width: 24px; height: 24px; border-radius: 5px; }
 .info-logo:hover { background: var(--panel-2); }
+
