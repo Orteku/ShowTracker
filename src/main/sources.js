@@ -4,7 +4,7 @@
 
 const { t } = require('./i18n');
 
-const UA = 'ShowTracker/0.1 (desktop app)';
+const UA = 'ShowTracker/0.2 (desktop app)';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function http(url, opts = {}, tries = 3) {

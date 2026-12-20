@@ -1,6 +1,6 @@
 {
   "name": "showtracker",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Weekly calendar for anime and TV shows: aired episodes, delays, progress and MyAnimeList / Trakt sync",
   "main": "main.js",
   "private": true,
@@ -45,6 +45,17 @@
     },
     "portable": {
       "artifactName": "ShowTracker-Portable-${version}.${ext}"
-    }
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "Orteku",
+        "repo": "ShowTracker",
+        "releaseType": "release"
+      }
+    ]
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
   }
 }

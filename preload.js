@@ -26,4 +26,10 @@ contextBridge.exposeInMainWorld('api', {
   traktProgress: call('trakt:progress'),
   traktWatched: call('trakt:watched'),
   malRedirect: call('mal:redirect'),
+  ctxTarget: (inAddBox) => ipcRenderer.sendSync('ui:ctx-target', !!inAddBox),
+  appVersion: call('app:version'),
+  updateState: call('update:state'),
+  updateCheck: call('update:check'),
+  updateInstall: call('update:install'),
+  onUpdate: (fn) => ipcRenderer.on('update:state', (_e, s) => fn(s)),
 });

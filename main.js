@@ -1,11 +1,12 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, shell, dialog, screen } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, dialog, screen, Menu, clipboard } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const sources = require('./src/main/sources');
 const { Store, loadDefaultCreds } = require('./src/main/store');
 const { Sync, MAL_REDIRECT } = require('./src/main/sync');
 const i18n = require('./src/main/i18n');
+const { Updater } = require('./src/main/updater');
 const { t } = i18n;
 
 app.setName('ShowTracker');
@@ -14,7 +15,7 @@ const dataDir = process.env.SHOWTRACKER_DATA || (process.env.PORTABLE_EXECUTABLE
 if (dataDir) app.setPath('userData', dataDir);
 if (!app.requestSingleInstanceLock()) app.quit();
 
-let win; let store; let sync; let data;
+let win; let store; let sync; let data; let updater;
 const defaults = () => loadDefaultCreds();
 
 function creds() {
@@ -40,11 +41,44 @@ function createWindow() {
   win.loadFile(path.join(__dirname, 'src/renderer/index.html'));
   win.webContents.setWindowOpenHandler(({ url }) => { openSafe(url); return { action: 'deny' }; });
   win.webContents.on('will-navigate', (e, url) => { if (!url.startsWith('file:')) { e.preventDefault(); openSafe(url); } });
+  win.webContents.on('context-menu', (_e, p) => showContextMenu(p));
   const remember = () => {
     data.settings.maximized = win.isMaximized();
     if (!win.isMaximized() && !win.isMinimized()) data.settings.bounds = win.getBounds();
   };
   win.on('close', () => { remember(); store.save(data); });
+}
+
+// Electron has no right-click menu by default: offer the usual edit actions in text fields,
+// plus "Paste and add" in the add box, and Copy for selected text elsewhere.
+// The renderer says (synchronously, so it arrives before the menu event) whether the right-click was on the add box.
+let addBoxFocused = false;
+ipcMain.on('ui:ctx-target', (e, v) => { addBoxFocused = !!v; e.returnValue = true; });
+
+async function showContextMenu(p) {
+  const f = p.editFlags || {};
+  const items = [];
+  if (p.isEditable) {
+    // clipboard.readText() is asynchronous in recent Electron versions; accept either form.
+    let clip = '';
+    try { clip = String((await clipboard.readText()) ?? '').trim(); } catch {}
+    if (addBoxFocused && clip) {
+      items.push({ label: t('ctx.pasteAdd'), click: () => win.webContents.executeJavaScript(`(() => { const i = document.querySelector('#add-input'); i.value = ${JSON.stringify(clip.slice(0, 2000))}; document.querySelector('#add-form').requestSubmit(); })()`) }, { type: 'separator' });
+    }
+    items.push(
+      { role: 'undo', label: t('ctx.undo'), enabled: !!f.canUndo },
+      { role: 'redo', label: t('ctx.redo'), enabled: !!f.canRedo },
+      { type: 'separator' },
+      { role: 'cut', label: t('ctx.cut'), enabled: !!f.canCut },
+      { role: 'copy', label: t('ctx.copy'), enabled: !!f.canCopy },
+      { role: 'paste', label: t('ctx.paste'), enabled: !!f.canPaste },
+      { type: 'separator' },
+      { role: 'selectAll', label: t('ctx.selectAll'), enabled: !!f.canSelectAll },
+    );
+  } else if (p.selectionText?.trim()) {
+    items.push({ role: 'copy', label: t('ctx.copy') });
+  }
+  if (items.length) Menu.buildFromTemplate(items).popup({ window: win });
 }
 
 function openSafe(url) {
@@ -169,8 +203,14 @@ app.whenReady().then(() => {
   handle('trakt:disconnect', () => sync.traktDisconnect());
   handle('trakt:progress', (p) => sync.traktProgress(p));
   handle('trakt:watched', () => sync.traktWatched());
+  handle('app:version', () => app.getVersion());
+  handle('update:state', () => updater.state);
+  handle('update:check', () => updater.check());
+  handle('update:install', () => updater.install());
 
   createWindow();
+  updater = new Updater((s) => { if (win && !win.isDestroyed()) win.webContents.send('update:state', s); });
+  updater.start();
 });
 
 app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });

@@ -108,13 +108,22 @@ a { color: var(--accent); }
 .bar .w { background: var(--watched); }
 .bar .a { background: var(--aired); }
 .controls { display: flex; align-items: center; gap: 4px; padding: 6px 8px 8px; margin-top: auto; }
-.pm { width: 26px; height: 26px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); font-size: 15px; line-height: 1; padding: 0; }
-.pm:hover { border-color: var(--watched); color: var(--watched); }
-.count { min-width: 40px; text-align: center; font-weight: 600; font-variant-numeric: tabular-nums; }
+.pm { width: 22px; height: 26px; border: 0; border-radius: 6px; background: none; color: var(--muted); font-size: 17px; line-height: 1; padding: 0; }
+.pm:hover { color: var(--watched); }
+.count { min-width: 0; height: 26px; border: 0; border-radius: 6px; background: none; padding: 0 2px; text-align: center; font-weight: 600; font-variant-numeric: tabular-nums; cursor: text; }
+.count:hover { background: var(--panel-2); }
 .count small { color: var(--muted); font-weight: 400; }
-.watch { margin-left: auto; height: 26px; min-width: 32px; border: 0; border-radius: 6px; background: var(--pc, #5b6270); color: #fff; font-size: 12px; font-weight: 600; padding: 0 9px; white-space: nowrap; }
+.count-input { width: 52px; height: 26px; border: 1px solid var(--accent); border-radius: 6px; background: var(--bg); padding: 0 4px; text-align: center; font-weight: 600; font-variant-numeric: tabular-nums; }
+.watch { margin-left: auto; height: 26px; min-width: 32px; border: 1px solid var(--pc, #5b6270); border-radius: 6px; background: var(--pc, #5b6270); color: #fff; font-size: 12px; font-weight: 600; padding: 0; white-space: nowrap; display: inline-flex; align-items: stretch; overflow: hidden; }
+/* Logo part: a pastel tint of the platform colour, with a faint shadow so a same-colour logo doesn't melt into it. */
+.wlogo { display: grid; place-items: center; padding: 0 6px; background: color-mix(in srgb, var(--pc, #5b6270) 38%, white); }
+.wlogo .site-ic { filter: drop-shadow(0 0 1px rgb(0 0 0 / .35)); }
+.wplay { display: flex; align-items: center; justify-content: center; flex: 1; padding: 0 10px; }
+/* Site logos (favicons) in watch buttons, info buttons and the card menu. */
+.site-ic { width: 16px; height: 16px; border-radius: 3px; flex: none; object-fit: contain; }
+.btn .site-ic, .menu .site-ic { margin-right: 6px; vertical-align: -3px; }
 .watch:hover { filter: brightness(1.12); }
-.watch.none { background: none; border: 1px dashed var(--line); color: var(--muted); }
+.watch.none { background: none; border: 1px dashed var(--line); color: var(--muted); padding: 0 9px; align-items: center; }
 
 /* ---------- Episode boxes ---------- */
 .boxes { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
@@ -211,3 +220,10 @@ legend { padding: 0 6px; color: var(--muted); font-size: 12.5px; }
   .seg button { padding: 7px 8px; }
 }
 .shelf-row .hint { grid-column: 1 / -1; }
+
+
+.card .watch { min-width: 62px; }
+/* Info link (MAL, IMDb…): just the site's logo, no box. */
+.info-logo { margin-left: 8px; padding: 2px; border: 0; border-radius: 6px; background: none; display: grid; place-items: center; }
+.info-logo .site-ic { width: 24px; height: 24px; border-radius: 5px; }
+.info-logo:hover { background: var(--panel-2); }

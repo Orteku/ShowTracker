@@ -191,16 +191,28 @@ function scoreOf(show) {
   if (d.scoreTvmaze) return { v: d.scoreTvmaze, src: 'TVmaze' };
   return null;
 }
+// Logos: bundled favicons for known sites (icons/<id>.png); for any other site, its own /favicon.ico.
+const SITE_ICONS = { MAL: 'mal', MyAnimeList: 'mal', AniList: 'anilist', IMDb: 'imdb', TVmaze: 'tvmaze', MDL: 'mdl', MyDramaList: 'mdl', Trakt: 'trakt' };
+function iconFor(p, url) {
+  if (p?.id && p.id !== 'web') return `icons/${p.id}.png`;
+  try { const u = new URL(url); if (/^https?:$/.test(u.protocol)) return `${u.origin}/favicon.ico`; } catch {}
+  return null;
+}
+const logoHtml = (src, cls = 'site-ic') => (src ? `<img class="${cls}" src="${esc(src)}" alt="" draggable="false">` : '');
+const siteLogo = (label) => (SITE_ICONS[label] ? logoHtml(`icons/${SITE_ICONS[label]}.png`) : '');
+// Watch button: the logo sits on a dark tab (so any logo reads well) joined to the platform-coloured ▶ part.
+const watchInner = (w, withName) => `${w.icon ? `<span class="wlogo">${logoHtml(w.icon)}</span>` : ''}<span class="wplay">▶${withName ? ` ${esc(w.name)}` : ''}</span>`;
+
 function watchOf(show) {
   const d = show.data || {};
   const url = show.watchUrl || null;
-  if (url) { const p = platformByUrl(url); return { url, name: p?.name || tr('watch'), color: p?.color || '#5B6270', direct: true }; }
+  if (url) { const p = platformByUrl(url); return { url, name: p?.name || tr('watch'), color: p?.color || '#5B6270', icon: iconFor(p, url), direct: true }; }
   const p = platformByName(show.platform) || platformByName(d.network) || platformByUrl(d.watchSuggest);
   if (d.watchSuggest && (!show.platform || platformByUrl(d.watchSuggest)?.id === p?.id)) {
     const pp = platformByUrl(d.watchSuggest);
-    return { url: d.watchSuggest, name: pp?.name || p?.name || tr('watch'), color: pp?.color || p?.color || '#5B6270', direct: true, suggested: true };
+    return { url: d.watchSuggest, name: pp?.name || p?.name || tr('watch'), color: pp?.color || p?.color || '#5B6270', icon: iconFor(pp || p, d.watchSuggest), direct: true, suggested: true };
   }
-  if (p) return { url: p.search.replace('%s', encodeURIComponent(titleOf(show))), name: p.name, color: p.color, direct: false };
+  if (p) return { url: p.search.replace('%s', encodeURIComponent(titleOf(show))), name: p.name, color: p.color, icon: iconFor(p), direct: false };
   return null;
 }
 
@@ -247,14 +259,43 @@ function statusLine(show, t) {
   return parts.join(' · ');
 }
 
+// The watched count is a button: clicking it turns it into a number field to type the episode directly.
+let editingCount = false;
 function countHtml(t) {
   const tot = t.total || '?';
-  return `<span class="count" title="${trh(t.total ? 'count.title' : 'count.titleUnknown')}">${t.watched}<small>/${tot}</small></span>`;
+  return `<button type="button" class="count" data-act="count" title="${trh(t.total ? 'count.title' : 'count.titleUnknown')} · ${trh('count.editHint')}">${t.watched}<small>/${tot}</small></button>`;
+}
+
+function editCount(btn, show) {
+  const t = track(show);
+  const input = document.createElement('input');
+  input.type = 'number'; input.min = '0'; input.className = 'count-input'; input.value = String(t.watched);
+  if (t.total) input.max = String(t.total);
+  input.setAttribute('aria-label', tr('edit.watched'));
+  const holder = btn.closest('[draggable]'); if (holder) holder.draggable = false;
+  btn.replaceWith(input);
+  editingCount = true;
+  input.focus(); input.select();
+  let done = false;
+  const finish = (commit) => {
+    if (done) return; done = true;
+    editingCount = false;
+    const n = Math.max(0, Math.floor(Number(input.value)));
+    if (commit && input.value !== '' && Number.isFinite(n) && n !== t.watched) setWatched(show, t.season, n);
+    else render();
+  };
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); finish(true); }
+    else if (e.key === 'Escape') { e.preventDefault(); finish(false); }
+  });
+  input.addEventListener('blur', () => finish(true));
 }
 
 /* ================= Rendering ================= */
 
 function render() {
+  // Don't redraw under the user's fingers while they type a count; it redraws when they finish.
+  if (editingCount) return;
   const view = S().view || 'grid';
   document.querySelectorAll('[data-view]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.view === view)));
   const groups = { 0: [], 1: [], 2: [], 3: [], 4: [], 5: [], 6: [], upcoming: [], backlog: [], archive: [] };
@@ -347,7 +388,7 @@ function cardHtml({ show, t }, bucket) {
       <button type="button" class="pm" data-act="dec" aria-label="${trh('card.dec')}">−</button>
       ${countHtml(t)}
       <button type="button" class="pm" data-act="inc" aria-label="${trh('card.inc')}">+</button>
-      ${w ? `<button type="button" class="watch" data-act="watch" style="--pc:${w.color}" title="${trh(w.direct ? 'card.watchOn' : 'card.searchOn', { name: w.name })}" aria-label="${trh('card.watchOn', { name: w.name })}">▶</button>` : `<button type="button" class="watch none" data-act="edit" title="${trh('card.addLink')}" aria-label="${trh('card.addLink')}">＋▶</button>`}
+      ${w ? `<button type="button" class="watch" data-act="watch" style="--pc:${w.color}" title="${trh(w.direct ? 'card.watchOn' : 'card.searchOn', { name: w.name })}" aria-label="${trh('card.watchOn', { name: w.name })}">${watchInner(w, false)}</button>` : `<button type="button" class="watch none" data-act="edit" title="${trh('card.addLink')}" aria-label="${trh('card.addLink')}">＋▶</button>`}
     </div>
   </article>`;
 }
@@ -383,8 +424,10 @@ function rowHtml({ show, t }) {
       <button type="button" class="pm" data-act="dec" aria-label="${trh('card.dec')}">−</button>
       ${countHtml(t)}
       <button type="button" class="pm" data-act="inc" aria-label="${trh('card.inc')}">+</button>
-      ${w ? `<button type="button" class="watch wide" data-act="watch" style="--pc:${w.color}" title="${trh(w.direct ? 'card.watchOn' : 'card.searchOn', { name: w.name })}">▶ ${esc(w.name)}</button>` : `<button type="button" class="watch wide none" data-act="edit">${trh('card.addLinkShort')}</button>`}
-      ${d.info ? `<button type="button" class="btn small" data-act="info" title="${trh('card.infoOn', { site: d.info.label })}">${esc(d.info.label)}</button>` : ''}
+      ${w ? `<button type="button" class="watch wide" data-act="watch" style="--pc:${w.color}" title="${trh(w.direct ? 'card.watchOn' : 'card.searchOn', { name: w.name })}">${watchInner(w, true)}</button>` : `<button type="button" class="watch wide none" data-act="edit">${trh('card.addLinkShort')}</button>`}
+      ${d.info ? (SITE_ICONS[d.info.label]
+        ? `<button type="button" class="info-logo" data-act="info" title="${trh('card.infoOn', { site: d.info.label })}" aria-label="${trh('card.infoOn', { site: d.info.label })}">${logoHtml(`icons/${SITE_ICONS[d.info.label]}.png`)}</button>`
+        : `<button type="button" class="btn small" data-act="info" title="${trh('card.infoOn', { site: d.info.label })}">${esc(d.info.label)}</button>`) : ''}
       <button type="button" class="icon-btn" data-act="menu" aria-label="${trh('card.options', { title: titleOf(show) })}">⋯</button>
     </div>
   </article>`;
@@ -611,7 +654,8 @@ function openMenu(key, btn) {
     show.archived ? ['unarchive', tr('menu.unarchive')] : ['archive', tr('menu.archive')],
     ['delete', tr('menu.delete')],
   ].filter(Boolean);
-  menu.innerHTML = items.map(([a, l]) => `<button type="button" data-menu="${esc(a)}" ${a === 'delete' ? 'class="danger"' : ''}>${esc(l)}</button>`).join('');
+  const site = (a) => (a === 'info' ? d.info.label : a === 'open:' + d.links?.anilist ? 'AniList' : a === 'open:' + d.links?.tvmaze ? 'TVmaze' : null);
+  menu.innerHTML = items.map(([a, l]) => `<button type="button" data-menu="${esc(a)}" ${a === 'delete' ? 'class="danger"' : ''}>${site(a) ? siteLogo(site(a)) : ''}${esc(l)}</button>`).join('');
   menu.dataset.key = key;
   menu.showPopover();
   const r = btn.getBoundingClientRect(); const m = menu.getBoundingClientRect();
@@ -848,6 +892,7 @@ async function importTxt() {
 async function openSettings() {
   AUTH = await call('authStatus').catch(() => AUTH);
   const redirect = await call('malRedirect').catch(() => '');
+  const version = await call('appVersion').catch(() => '');
   const c = S().creds || {};
   const autoName = I18N.available.find((l) => l.code === I18N.auto)?.name || I18N.auto;
   const langOpts = [`<option value="auto">${trh('settings.languageAuto', { name: autoName })}</option>`,
@@ -882,6 +927,12 @@ async function openSettings() {
         <button type="button" class="btn small" data-set="export">${trh('settings.export')}</button>
         <button type="button" class="btn small" data-set="import-json">${trh('settings.restore')}</button>
         <button type="button" class="btn small" data-set="reset-days">${trh('settings.resetDays')}</button>
+      </div>
+    </fieldset>
+    <fieldset><legend>${trh('settings.about')}</legend>
+      <div class="acc">
+        <div><b>ShowTracker ${esc(version)}</b><br><small class="muted" id="upd-status">${esc(updateText(UPDATE))}</small></div>
+        <button type="button" class="btn small" data-set="update">${trh(UPDATE.status === 'ready' ? 'update.restart' : UPDATE.status === 'available' ? 'update.download' : 'settings.checkUpdates')}</button>
       </div>
     </fieldset>
     ${AUTH.mal.builtin && AUTH.trakt.builtin ? '' : `<details class="adv"><summary>${trh('settings.dev')}</summary>
@@ -922,6 +973,11 @@ async function openSettings() {
       else if (a === 'trakt-on') { await traktConnect(); openSettings(); }
       else if (a === 'trakt-off') { AUTH = await call('traktDisconnect'); openSettings(); }
       else if (a === 'mal-import') { dlg.close(); await importMalWatching(); }
+      else if (a === 'update') {
+        if (UPDATE.status === 'ready') call('updateInstall');
+        else if (UPDATE.status === 'available') call('open', UPDATE.url);
+        else onUpdateState(await call('updateCheck'));
+      }
       else if (a === 'import-txt') { dlg.close(); importTxt(); }
       else if (a === 'export') { if (await call('exportBackup', JSON.stringify({ ...D, settings: { ...D.settings, creds: undefined } }, null, 1))) toast(tr('settings.exported')); }
       else if (a === 'import-json') {
@@ -1003,10 +1059,17 @@ board.addEventListener('click', (e) => {
   else if (act === 'dec') step(show, -1);
   else if (act === 'ep') { const n = Number(actEl.dataset.n); setWatched(show, t.season, n === t.watched ? n - 1 : n); }
   else if (act === 'watch') { const w = watchOf(show); if (w) call('open', openableUrl(w.url)); }
+  else if (act === 'count') editCount(actEl, show);
   else if (act === 'info') call('open', show.data.info.url);
   else if (act === 'menu') openMenu(key, actEl);
   else if (act === 'edit') openEdit(key);
 });
+
+// A site without a reachable favicon: fall back to the play symbol (error events don't bubble, so capture).
+document.addEventListener('error', (e) => {
+  const img = e.target;
+  if (img?.tagName === 'IMG' && img.classList.contains('site-ic')) (img.closest('.wlogo') || img).remove();
+}, true);
 
 board.addEventListener('toggle', (e) => {
   const det = e.target;
@@ -1059,11 +1122,42 @@ board.addEventListener('drop', (e) => {
 
 document.querySelectorAll('[data-view]').forEach((b) => b.addEventListener('click', () => { S().view = b.dataset.view; save(); render(); }));
 $('#btn-refresh').addEventListener('click', () => refreshAll());
+// Lets the right-click menu offer "Paste and add" in the add box.
+document.addEventListener('contextmenu', (e) => window.api.ctxTarget(e.target.id === 'add-input'));
 $('#btn-settings').addEventListener('click', () => openSettings());
 document.addEventListener('keydown', (e) => {
   if (e.key === 'F5') { e.preventDefault(); refreshAll(); }
   if ((e.ctrlKey && e.key.toLowerCase() === 'l') || (e.key === '/' && !e.target.closest('input,select,textarea'))) { e.preventDefault(); $('#add-input').focus(); }
 });
+
+/* ================= Updates ================= */
+
+// The main process checks GitHub releases. Installed builds download in the background and ask to
+// restart; the portable build only links to the download page.
+let UPDATE = { status: 'idle' };
+let updateToastFor = null;
+function updateText(s) {
+  return {
+    checking: tr('update.checking'), latest: tr('update.latest'), dev: tr('update.dev'),
+    downloading: tr('update.downloading', { version: s.version }), ready: tr('update.readyShort', { version: s.version }),
+    available: tr('update.availableShort', { version: s.version }), error: tr('update.error', { error: s.error || '' }),
+  }[s.status] || '';
+}
+function onUpdateState(s) {
+  UPDATE = s;
+  const el = document.getElementById('upd-status');
+  if (el) {
+    el.textContent = updateText(s);
+    const b = document.querySelector('[data-set="update"]');
+    if (b) { b.textContent = tr(s.status === 'ready' ? 'update.restart' : s.status === 'available' ? 'update.download' : 'settings.checkUpdates'); b.disabled = s.status === 'checking' || s.status === 'downloading'; }
+  }
+  if ((s.status === 'ready' || s.status === 'available') && updateToastFor !== s.version) {
+    updateToastFor = s.version;
+    if (s.status === 'ready') toast(tr('update.ready', { version: s.version }), { ms: 3600e3, action: { label: tr('update.restart'), fn: () => call('updateInstall') } });
+    else toast(tr('update.available', { version: s.version }), { ms: 3600e3, action: { label: tr('update.download'), fn: () => call('open', s.url) } });
+  }
+}
+window.api.onUpdate(onUpdateState);
 
 /* ================= Boot ================= */
 
@@ -1073,6 +1167,7 @@ document.addEventListener('keydown', (e) => {
   await loadI18n(S().lang).catch((e) => console.error(e));
   setupLocale();
   AUTH = await call('authStatus').catch(() => AUTH);
+  UPDATE = await call('updateState').catch(() => UPDATE);
   render();
   checkPremieres();
   if (D.shows.length && (!S().lastRefresh || Date.now() - S().lastRefresh > 10 * 60e3)) refreshAll({ quiet: true });
