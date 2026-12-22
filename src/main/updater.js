@@ -12,7 +12,7 @@ const REPO = 'ShowTracker';
 const RELEASES = `https://github.com/${OWNER}/${REPO}/releases/latest`;
 const EVERY = 6 * 3600e3;
 
-const isPortable = () => !!process.env.PORTABLE_EXECUTABLE_DIR;
+const isPortable = () => !!require('./portable').portableDir();
 
 // 1.10.0 > 1.9.3; ignores a leading "v" and any "-beta" suffix.
 function newer(a, b) {

@@ -11,7 +11,8 @@ const { t } = i18n;
 
 app.setName('ShowTracker');
 // Portable build: keep data next to the .exe so it travels with it on a USB stick.
-const dataDir = process.env.SHOWTRACKER_DATA || (process.env.PORTABLE_EXECUTABLE_DIR && path.join(process.env.PORTABLE_EXECUTABLE_DIR, 'ShowTracker-data'));
+const portableDir = require('./src/main/portable').portableDir();
+const dataDir = process.env.SHOWTRACKER_DATA || (portableDir && path.join(portableDir, 'ShowTracker-data'));
 if (dataDir) app.setPath('userData', dataDir);
 if (!app.requestSingleInstanceLock()) app.quit();
 

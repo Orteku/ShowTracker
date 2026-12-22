@@ -31,9 +31,10 @@
     },
     "win": {
       "icon": "build/icon.ico",
+      "artifactName": "ShowTracker-Portable-${version}.${ext}",
       "target": [
         "nsis",
-        "portable"
+        "zip"
       ]
     },
     "nsis": {
@@ -42,9 +43,6 @@
       "allowToChangeInstallationDirectory": true,
       "artifactName": "ShowTracker-Setup-${version}.${ext}",
       "shortcutName": "ShowTracker"
-    },
-    "portable": {
-      "artifactName": "ShowTracker-Portable-${version}.${ext}"
     },
     "publish": [
       {

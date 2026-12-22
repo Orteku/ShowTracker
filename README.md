@@ -50,7 +50,7 @@ npm start
 
 Shortcuts: `Ctrl+L` or `/` to jump to the add box. `F5` to refresh the data (it also refreshes on its own every 30 minutes).
 
-Data is stored in the app's user folder (`%APPDATA%/ShowTracker` on Windows). The portable version keeps it in a `ShowTracker-data` folder next to the .exe. Account tokens are encrypted with the system's secure storage.
+Data is stored in the app's user folder (`%APPDATA%/ShowTracker` on Windows). The portable version (a .zip: unzip it anywhere and run `ShowTracker.exe`) keeps it in a `ShowTracker-data` folder next to the .exe. Account tokens are encrypted with the system's secure storage.
 
 ## Connecting MyAnimeList and Trakt
 
@@ -70,7 +70,7 @@ npm install
 npm run dist
 ```
 
-This creates the installer (`ShowTracker-Setup-x.y.z.exe`) and the portable version (`ShowTracker-Portable-x.y.z.exe`) in `dist/`. If `credentials.json` exists, it is bundled into the executable.
+This creates the installer (`ShowTracker-Setup-x.y.z.exe`) and the portable version (`ShowTracker-Portable-x.y.z.zip`) in `dist/`. If `credentials.json` exists, it is bundled into the executable.
 
 ## Translations
 

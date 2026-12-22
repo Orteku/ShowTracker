@@ -67,7 +67,7 @@ npm install
 npm run dist
 ```
 
-Crea en `dist/` el instalador (`ShowTracker-Setup-x.y.z.exe`) y la versión portable (`ShowTracker-Portable-x.y.z.exe`). Si existe `credentials.json`, se incluye dentro del ejecutable. La versión portable guarda sus datos en una carpeta `ShowTracker-data` junto al .exe.
+Crea en `dist/` el instalador (`ShowTracker-Setup-x.y.z.exe`) y la versión portable (`ShowTracker-Portable-x.y.z.zip`). Si existe `credentials.json`, se incluye dentro del ejecutable. La versión portable se descomprime donde quieras y se abre con `ShowTracker.exe`; guarda sus datos en una carpeta `ShowTracker-data` junto al .exe.
 
 ## Idiomas
 
