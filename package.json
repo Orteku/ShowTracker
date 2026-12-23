@@ -7,7 +7,7 @@
   "license": "MIT",
   "scripts": {
     "start": "electron .",
-    "dist": "electron-builder --win nsis portable"
+    "dist": "electron-builder --win nsis zip --publish never && node scripts/feed.js"
   },
   "devDependencies": {
     "electron": "^45.7.0",
@@ -46,10 +46,8 @@
     },
     "publish": [
       {
-        "provider": "github",
-        "owner": "Orteku",
-        "repo": "ShowTracker",
-        "releaseType": "release"
+        "provider": "generic",
+        "url": "https://raw.githubusercontent.com/Orteku/ShowTracker/main/updates"
       }
     ]
   },

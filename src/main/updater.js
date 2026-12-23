@@ -10,6 +10,8 @@ const { json } = require('./sources');
 const OWNER = 'Orteku';
 const REPO = 'ShowTracker';
 const RELEASES = `https://github.com/${OWNER}/${REPO}/releases/latest`;
+// updates/latest.yml in the repo (written by scripts/feed.js), so the release page stays clean.
+const FEED = `https://raw.githubusercontent.com/${OWNER}/${REPO}/main/updates`;
 const EVERY = 6 * 3600e3;
 
 const isPortable = () => !!require('./portable').portableDir();
@@ -31,6 +33,8 @@ class Updater {
     if (app.isPackaged && !isPortable()) {
       try {
         this.au = require('electron-updater').autoUpdater;
+        this.au.setFeedURL({ provider: 'generic', url: FEED });
+        this.au.disableDifferentialDownload = true; // no .blockmap in the release: full download
         this.au.autoDownload = true;
         this.au.autoInstallOnAppQuit = true;
         this.au.on('update-available', (i) => this.#set({ status: 'downloading', version: i.version }));
