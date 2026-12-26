@@ -54,6 +54,11 @@ a { color: var(--accent); }
 .btn.primary:hover:not(:disabled) { background: #5a7cf5; }
 .btn.danger { background: #b83232; border-color: #b83232; color: #fff; }
 .btn.small { padding: 4px 10px; font-size: 12.5px; }
+/* Finishing a show: green to complete, orange to drop (red stays for deleting). */
+.btn.complete { background: #23a55a; border-color: #23a55a; color: #fff; }
+.btn.complete:hover:not(:disabled) { background: #2bb866; border-color: #2bb866; }
+.btn.drop { background: #d9692b; border-color: #d9692b; color: #fff; }
+.btn.drop:hover:not(:disabled) { background: #e67a3c; border-color: #e67a3c; }
 
 /* ---------- Board ---------- */
 #board { flex: 1; overflow: auto; padding: 14px 16px 40px; }
@@ -103,6 +108,7 @@ a { color: var(--accent); }
 .chip.new { background: var(--accent); color: #fff; }
 .chip.late { background: var(--late); color: #fff; }
 .chip.date { background: rgb(0 0 0 / .78); }
+.chip.mine { color: #ff8fab; }
 .pend { position: absolute; top: 6px; right: 6px; background: var(--aired); color: #1b1300; font-weight: 700; font-size: 11.5px; padding: 1px 6px; border-radius: 10px; }
 .score { position: absolute; right: 6px; bottom: 6px; font-size: 12px; font-weight: 700; padding: 2px 6px; border-radius: 6px; background: rgb(0 0 0 / .75); color: #ffd25e; }
 .more { position: absolute; left: 6px; bottom: 6px; width: 26px; height: 22px; border: 0; border-radius: 6px; background: rgb(0 0 0 / .65); color: #fff; opacity: 0; transition: opacity .15s; line-height: 1; }
@@ -116,7 +122,7 @@ a { color: var(--accent); }
 .controls { display: flex; align-items: center; gap: 4px; padding: 6px 8px 8px; margin-top: auto; }
 .pm { width: 22px; height: 26px; border: 0; border-radius: 6px; background: none; color: var(--muted); font-size: 17px; line-height: 1; padding: 0; }
 .pm:hover { color: var(--watched); }
-.count { min-width: 0; height: 26px; border: 0; border-radius: 6px; background: none; padding: 0 2px; text-align: center; font-weight: 600; font-variant-numeric: tabular-nums; cursor: text; }
+.count { flex: none; min-width: 0; height: 26px; border: 0; border-radius: 6px; background: none; padding: 0 4px; text-align: center; font-weight: 600; font-variant-numeric: tabular-nums; cursor: text; }
 .count:hover { background: var(--panel-2); }
 .count small { color: var(--muted); font-weight: 400; }
 .count-input { width: 52px; height: 26px; border: 1px solid var(--accent); border-radius: 6px; background: var(--bg); padding: 0 4px; text-align: center; font-weight: 600; font-variant-numeric: tabular-nums; }
@@ -176,6 +182,10 @@ a { color: var(--accent); }
 .menu button { background: none; border: 0; text-align: left; padding: 7px 10px; border-radius: 5px; }
 .menu button:hover, .menu button:focus-visible { background: #2b2f39; outline: none; }
 .menu .danger { color: #ff7b7b; }
+.menu .m-complete { color: #5fd38d; }
+.menu .m-drop { color: #f3a15f; }
+.menu .m-ic { display: inline-block; width: 16px; margin-right: 6px; text-align: center; font-weight: 700; }
+.menu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 2px; }
 
 dialog { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 12px; padding: 0; max-width: min(520px, 92vw); width: 100%; box-shadow: 0 20px 60px rgb(0 0 0 / .6); }
 dialog:has(.wide) { max-width: min(820px, 94vw); }
@@ -191,6 +201,24 @@ dialog::backdrop { background: rgb(0 0 0 / .55); overflow: hidden; overscroll-be
 .dform input:focus, .dform select:focus { border-color: var(--accent); outline: none; }
 .two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+.actions .grow { flex: 1; }
+
+/* ---------- Complete / rate dialog ---------- */
+dialog:has(.complete) { max-width: min(470px, 92vw); }
+.small-label { display: block; font-size: 13px; margin-bottom: 6px; }
+.complete-head { display: flex; gap: 14px; align-items: center; }
+.complete-head img { width: 56px; height: 80px; object-fit: cover; border-radius: 6px; flex: none; }
+.complete-head h1 { line-height: 1.3; }
+.complete-head p { margin-top: 4px; }
+.rate { display: grid; grid-template-columns: repeat(10, 1fr); gap: 5px; }
+.dform .rate label { display: block; color: var(--text); font-size: 14px; }
+.rate input { position: absolute; opacity: 0; pointer-events: none; }
+.rate span { display: grid; place-items: center; height: 36px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); font-weight: 600; font-variant-numeric: tabular-nums; cursor: pointer; transition: background .12s, border-color .12s; }
+.rate label:hover span { border-color: #4a5060; background: #252932; }
+.rate input:checked + span { background: var(--accent); border-color: var(--accent); color: #fff; }
+.rate input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+.rate-label { min-height: 1.3em; text-align: center; color: var(--muted); font-size: 13px; }
+.dform p.small { font-size: 12.5px; }
 fieldset { border: 1px solid var(--line); border-radius: 9px; padding: 10px 14px 14px; margin: 0; display: flex; flex-direction: column; gap: 10px; }
 legend { padding: 0 6px; color: var(--muted); font-size: 12.5px; }
 .acc { display: flex; align-items: center; gap: 8px; }

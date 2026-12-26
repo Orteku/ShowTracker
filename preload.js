@@ -24,6 +24,8 @@ contextBridge.exposeInMainWorld('api', {
   traktCancel: call('trakt:cancel'),
   traktDisconnect: call('trakt:disconnect'),
   traktProgress: call('trakt:progress'),
+  traktRate: call('trakt:rate'),
+  traktDrop: call('trakt:drop'),
   traktWatched: call('trakt:watched'),
   malRedirect: call('mal:redirect'),
   ctxTarget: (inAddBox) => ipcRenderer.sendSync('ui:ctx-target', !!inAddBox),

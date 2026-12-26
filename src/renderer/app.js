@@ -167,7 +167,7 @@ function autoBucket(show, t = track(show)) {
 }
 
 function bucketOf(show, t) {
-  if (show.archived) return 'archive';
+  if (show.status) return show.status; // 'completed' | 'dropped'
   return show.day ?? autoBucket(show, t);
 }
 
@@ -247,7 +247,7 @@ function statusLine(show, t) {
   const d = show.data || {};
   const parts = [];
   if (t.delay) parts.push(`<span class="late-txt">${trh('status.late', { due: fmtDay.format(t.delay.due) })}${t.delay.now ? trh('status.lateNow', { when: when(t.delay.now, t.delay.nowNoTime) }) : trh('status.lateNoDate')}</span>`);
-  else if (t.nextEp?.at) parts.push(`${trh('ep.short', { n: t.nextEp.n })} · ${esc(when(t.nextEp.at, t.nextEp.noTime))} <span class="muted">(${esc(countdown(t.nextEp.at, t.nextEp.noTime))})</span>`);
+  else if (t.nextEp?.at) parts.push(`${trh('ep.short', { n: t.nextEp.n })} · ${esc(when(t.nextEp.at, t.nextEp.noTime || !shows('time')))} <span class="muted">(${esc(countdown(t.nextEp.at, t.nextEp.noTime || !shows('time')))})</span>`);
   else {
     const gn = d && globalNext(d);
     if (gn?.at) parts.push(`${d.kind === 'tv' ? trh('season.short', { s: gn.s }) + ' ' : ''}${trh('ep.short', { n: gn.n })} · ${esc(fmtDay.format(gn.at))}`);
@@ -255,7 +255,7 @@ function statusLine(show, t) {
     else if (d.status === 'upcoming' || d.status === 'tba') parts.push(d.startText ? trh('status.premiere', { date: d.startText }) : trh('status.tba'));
   }
   const pend = Math.max(0, t.airedCount - t.watched);
-  if (pend) parts.push(`<span class="pend-txt">${trh('status.unwatched', { n: pend })}</span>`);
+  if (pend && shows('pending')) parts.push(`<span class="pend-txt">${trh('status.unwatched', { n: pend })}</span>`);
   return parts.join(' · ');
 }
 
@@ -298,7 +298,7 @@ function render() {
   if (editingCount) return;
   const view = S().view || 'grid';
   document.querySelectorAll('[data-view]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.view === view)));
-  const groups = { 0: [], 1: [], 2: [], 3: [], 4: [], 5: [], 6: [], upcoming: [], backlog: [], archive: [] };
+  const groups = { 0: [], 1: [], 2: [], 3: [], 4: [], 5: [], 6: [], upcoming: [], backlog: [], completed: [], dropped: [] };
   for (const show of D.shows) {
     const t = track(show);
     const b = bucketOf(show, t);
@@ -313,7 +313,8 @@ function render() {
   const upAt = ({ show }) => (show.data && (globalNext(show.data)?.at || show.data.startAt)) || 9e15;
   groups.upcoming.sort((a, b) => upAt(a) - upAt(b));
   groups.backlog.sort((a, b) => titleOf(a.show).localeCompare(titleOf(b.show)));
-  groups.archive.sort((a, b) => titleOf(a.show).localeCompare(titleOf(b.show)));
+  // Most recently finished first.
+  for (const b of ['completed', 'dropped']) groups[b].sort((a, b2) => (b2.show.finishedAt || 0) - (a.show.finishedAt || 0) || titleOf(a.show).localeCompare(titleOf(b2.show)));
 
   if (!D.shows.length) {
     board.innerHTML = `<div class="empty">
@@ -340,9 +341,10 @@ function gridHtml(g) {
       ${fold[i] ? '' : `<div class="drop">${g[i].map((x) => cardHtml(x, i)).join('') || `<p class="hint">${trh('hint.dropHere')}</p>`}</div>`}
     </section>`).join('');
   return `<div class="week" style="grid-template-columns:${tpl}">${cols}</div>
-    ${shelf('upcoming', g.upcoming, true)}
-    ${shelf('backlog', g.backlog, true)}
-    ${shelf('archive', g.archive, false)}`;
+    ${shelf('upcoming', g.upcoming, false)}
+    ${shelf('backlog', g.backlog, false)}
+    ${shelf('completed', g.completed, false)}
+    ${shelf('dropped', g.dropped, false)}`;
 }
 
 function shelf(bucket, items, def) {
@@ -362,7 +364,9 @@ function cardHtml({ show, t }, bucket) {
   if (bucket === 'upcoming') {
     const at = gn?.at || d.startAt;
     chip = `<span class="chip date">${at ? esc(fmtDay.format(at)) : esc(d.startText || tr('card.tba'))}</span>`;
-  } else if (typeof bucket === 'number') {
+  } else if ((bucket === 'completed' || bucket === 'dropped') && show.rating) {
+    chip = `<span class="chip mine" title="${trh('rate.yours')}">♥ ${show.rating}</span>`;
+  } else if (typeof bucket === 'number' && shows('time')) {
     const ne = t.nextEp?.at ? t.nextEp : gn;
     const at = ne?.at;
     if (at && weekday(at) === bucket && at - Date.now() < 7 * DAY && at > Date.now() && !ne.noTime) chip = `<span class="chip time">${esc(fmtTime.format(at))}</span>`;
@@ -378,8 +382,8 @@ function cardHtml({ show, t }, bucket) {
     <div class="poster">
       ${d.cover ? `<img src="${esc(d.cover)}" alt="" loading="lazy" draggable="false">` : `<div class="noimg">${esc(titleOf(show).slice(0, 2))}</div>`}
       <div class="chips">${chip}${premiere ? `<span class="chip new">${trh('card.premiere')}</span>` : ''}${t.delay ? `<span class="chip late">${trh('card.delay')}</span>` : ''}</div>
-      ${pend ? `<span class="pend" title="${trh('card.unwatched', { n: pend })}">+${pend}</span>` : ''}
-      ${sc ? `<span class="score" title="${trh('card.scoreOn', { site: sc.src })}">★ ${sc.v.toFixed(1)}</span>` : ''}
+      ${pend && shows('pending') ? `<span class="pend" title="${trh('card.unwatched', { n: pend })}">+${pend}</span>` : ''}
+      ${sc && shows('score') ? `<span class="score" title="${trh('card.scoreOn', { site: sc.src })}">★ ${sc.v.toFixed(1)}</span>` : ''}
       <button type="button" class="more" data-act="menu" aria-label="${trh('card.options', { title: titleOf(show) })}">⋯</button>
     </div>
     <h3 class="title" title="${esc(tip)}">${esc(titleOf(show))}</h3>
@@ -403,8 +407,8 @@ function listHtml(g) {
       <div class="rows">${items.map((x) => rowHtml(x, bucket)).join('') || `<p class="hint">${trh('hint.dropShows')}</p>`}</div>
     </details>`;
   return `<div class="list">
-    ${DAY_NAMES.map((n, i) => section(i, n, i === today ? tr('time.today') : '', g[i], i === today)).join('')}
-    ${['upcoming', 'backlog', 'archive'].map((b) => section(b, bucketName(b), '', g[b], false)).join('')}
+    ${DAY_NAMES.map((n, i) => section(i, n, i === today ? tr('time.today') : '', g[i], true)).join('')}
+    ${['upcoming', 'backlog', 'completed', 'dropped'].map((b) => section(b, bucketName(b), '', g[b], false)).join('')}
   </div>`;
 }
 
@@ -415,7 +419,7 @@ function rowHtml({ show, t }) {
   return `<article class="row" draggable="true" data-key="${show.key}">
     ${d.cover ? `<img class="thumb" src="${esc(d.cover)}" alt="" loading="lazy" draggable="false">` : '<div class="thumb noimg"></div>'}
     <div class="info">
-      <h3>${esc(titleOf(show))} ${sc ? `<span class="score-inline" title="${trh('card.scoreOn', { site: sc.src })}">★ ${sc.v.toFixed(1)}</span>` : ''}${d.kind === 'tv' && t.season ? ` <span class="tag">T${t.season}</span>` : ''}</h3>
+      <h3>${esc(titleOf(show))} ${sc && shows('score') ? `<span class="score-inline" title="${trh('card.scoreOn', { site: sc.src })}">★ ${sc.v.toFixed(1)}</span>` : ''}${d.kind === 'tv' && t.season ? ` <span class="tag">T${t.season}</span>` : ''}</h3>
       ${alt.length ? `<p class="alt">${alt.map(esc).join(' · ')}</p>` : ''}
       <p class="meta">${statusLine(show, t)}</p>
     </div>
@@ -471,7 +475,7 @@ function duplicateOf(d) {
 }
 
 function makeShow(d, extra = {}) {
-  const show = { key: uid(), addedAt: Date.now(), data: d, watched: {}, day: null, archived: false, watchUrl: null, platform: null, expected: {}, ...extra };
+  const show = { key: uid(), addedAt: Date.now(), data: d, watched: {}, day: null, watchUrl: null, platform: null, expected: {}, ...extra };
   if (d.kind === 'tv') show.season = defaultSeason(d);
   return show;
 }
@@ -510,6 +514,17 @@ function setWatched(show, season, n) {
   show.progressAt = Date.now();
   save(); render();
   queueSync(show, season, old, n);
+  // Just watched the last episode of the whole show: offer to rate and complete it.
+  if (n > old && !show.status && isFinale(show, season, n)) openComplete(show, { auto: true });
+}
+
+// True when episode n of this season is the very last one of the show.
+function isFinale(show, season, n) {
+  const d = show.data; if (!d) return false;
+  if (d.kind === 'anime') { const total = show.totalOverride || d.total; return !!total && n >= total; }
+  if (d.status !== 'finished') return false;
+  const ss = seasonsOf(d); const last = ss[ss.length - 1];
+  return !!last && last.s === season && n >= last.eps.length;
 }
 
 function step(show, dir) {
@@ -540,7 +555,7 @@ function queueSync(show, season, from, to) {
     pendingSync.delete(k);
     const now = show.watched[season] || 0;
     try {
-      if (canMal) await call('malUpdate', { malId: d.ids.mal, watched: now, total: show.totalOverride || d.total || null });
+      if (canMal) await call('malUpdate', { malId: d.ids.mal, watched: now, status: show.status || 'watching' });
       else if (now !== p.from) await call('traktProgress', { ids: d.ids, season, from: p.from, to: now });
       show.syncedAt = Date.now(); save();
     } catch (e) {
@@ -556,7 +571,7 @@ function queueSync(show, season, from, to) {
 function checkPremieres() {
   let changed = false;
   for (const s of D.shows) {
-    if (s.archived || !s.data) continue;
+    if (s.status || !s.data) continue;
     const auto = autoBucket(s);
     if (auto === 'upcoming') { if (!s.premierePending) { s.premierePending = true; changed = true; } continue; }
     if (!s.premierePending) continue;
@@ -577,7 +592,7 @@ async function refreshAll({ quiet = false } = {}) {
   refreshing = true;
   $('#btn-refresh').classList.add('spin');
   try {
-    const items = D.shows.filter((s) => !s.archived && s.data?.ids && (s.data.ids.anilist || s.data.ids.tvmaze)).map((s) => ({
+    const items = D.shows.filter((s) => !s.status && s.data?.ids && (s.data.ids.anilist || s.data.ids.tvmaze)).map((s) => ({
       key: s.key, kind: s.data.kind, ids: s.data.ids,
       wantMalScore: s.data.kind === 'anime' && !!s.data.ids.mal && (!s.data.scoreMalAt || Date.now() - s.data.scoreMalAt > DAY),
     }));
@@ -612,15 +627,47 @@ async function refreshAll({ quiet = false } = {}) {
   }
 }
 
-// Bring in progress made elsewhere (MAL website, Trakt apps), when it is newer than ours.
-async function pullAccounts() {
+// Two-way sync with the connected accounts. Brings in progress, status and score made elsewhere
+// (MAL website, Trakt apps) when newer than ours, adds anime from the MAL "Watching" list, and sends
+// MAL the anime it doesn't have yet. Runs on start, on refresh and after connecting (unless turned off).
+const MAL_STATUS = { completed: 'completed', dropped: 'dropped', watching: null };
+async function pullAccounts({ force = false } = {}) {
+  if (!force && S().autoSync === false) return 0;
+  let imported = 0;
   if (AUTH.mal.connected) {
     try {
       const list = await call('malList');
       const byId = new Map(list.map((x) => [x.malId, x]));
       for (const s of D.shows) {
-        const e = s.data?.kind === 'anime' && byId.get(s.data.ids.mal);
-        if (e && e.updatedAt > (s.progressAt || 0) + 60e3 && e.watched !== (s.watched[1] || 0)) { s.watched[1] = e.watched; s.progressAt = e.updatedAt; }
+        if (s.data?.kind !== 'anime' || !s.data.ids?.mal) continue;
+        const e = byId.get(s.data.ids.mal);
+        if (!e) {
+          // On our board but not on MAL: add it there once, with our progress.
+          if (!s.malPushed && ((s.watched[1] || 0) > 0 || s.status)) {
+            s.malPushed = true;
+            call('malUpdate', { malId: s.data.ids.mal, watched: s.watched[1] || 0, status: s.status || 'watching', score: s.rating || undefined }).catch(() => { s.malPushed = false; });
+          }
+          continue;
+        }
+        if (e.updatedAt > (s.progressAt || 0) + 60e3 && e.watched !== (s.watched[1] || 0)) { s.watched[1] = e.watched; s.progressAt = e.updatedAt; }
+        if (e.status in MAL_STATUS && e.updatedAt > (s.statusAt || 0) + 60e3) {
+          const st = MAL_STATUS[e.status];
+          if (st !== (s.status || null)) {
+            if (st) { s.status = st; s.finishedAt = e.updatedAt; s.day = null; } else { delete s.status; delete s.finishedAt; }
+            s.statusAt = e.updatedAt;
+          }
+          if (e.score && e.score !== s.rating) { s.rating = e.score; s.statusAt = e.updatedAt; }
+        }
+      }
+      const ignore = new Set(S().syncIgnore || []);
+      for (const x of list) {
+        if (x.status !== 'watching' || ignore.has(x.malId) || D.shows.some((s) => s.data?.ids?.mal === x.malId)) continue;
+        try {
+          const d = await call('fetchOne', { type: 'mal', id: x.malId });
+          if (duplicateOf(d)) continue;
+          const show = makeShow(d); show.watched[1] = x.watched; show.progressAt = x.updatedAt; show.statusAt = x.updatedAt; show.malPushed = true;
+          D.shows.push(show); imported++;
+        } catch {}
       }
     } catch (e) { toast(`MyAnimeList: ${e.message}`, { error: true }); }
   }
@@ -636,11 +683,154 @@ async function pullAccounts() {
       }
     } catch (e) { toast(`Trakt: ${e.message}`, { error: true }); }
   }
+  if (imported) toast(tr('malImport.done', { n: imported }));
+  return imported;
+}
+
+async function syncNow() {
+  if (refreshing) return;
+  toast(tr('sync.running'));
+  await pullAccounts({ force: true });
+  save(); render();
+  toast(tr('sync.done'));
+}
+
+/* ================= Complete / drop ================= */
+
+// Card details the user can hide in Settings: 'time', 'score', 'pending'.
+const shows = (what) => !S().hide?.[what];
+
+// Older versions had a single "Archived" shelf: those shows count as completed.
+function migrate() {
+  for (const s of D.shows || []) {
+    if (s.archived && !s.status) s.status = 'completed';
+    delete s.archived;
+    // A local status counts as newer than whatever the account says until it changes there.
+    if (s.status && !s.statusAt) s.statusAt = s.finishedAt || Date.now();
+  }
+}
+
+// Sends a status change to MAL / Trakt when the show is linked and the account connected.
+async function syncStatus(show, { status, rating, wasDropped }) {
+  const d = show.data || {};
+  const jobs = [];
+  if (d.kind === 'anime' && d.ids?.mal && AUTH.mal.connected) {
+    const t = track(show);
+    jobs.push(call('malUpdate', { malId: d.ids.mal, watched: t.watched, status: status || 'watching', score: rating === undefined ? undefined : rating || 0 }));
+  }
+  if (d.kind === 'tv' && (d.ids?.imdb || d.ids?.tvdb) && AUTH.trakt.connected) {
+    if (rating !== undefined) jobs.push(call('traktRate', { ids: d.ids, rating: rating || null }));
+    if (status === 'dropped') jobs.push(call('traktDrop', { ids: d.ids, dropped: true }));
+    else if (wasDropped) jobs.push(call('traktDrop', { ids: d.ids, dropped: false }));
+  }
+  for (const r of await Promise.allSettled(jobs)) {
+    if (r.status === 'rejected') toast(tr('toast.syncFailed', { title: titleOf(show), error: r.reason.message }), { error: true });
+  }
+  if (jobs.length) { show.syncedAt = Date.now(); save(); }
+}
+
+// Where the show's status and score will be sent, for the note in the dialog.
+function syncTarget(show) {
+  const d = show.data || {};
+  if (d.kind === 'anime' && d.ids?.mal && AUTH.mal.connected) return 'MyAnimeList';
+  if (d.kind === 'tv' && (d.ids?.imdb || d.ids?.tvdb) && AUTH.trakt.connected) return 'Trakt';
+  return null;
+}
+
+function setStatus(show, status, rating) {
+  const prev = { status: show.status, rating: show.rating, finishedAt: show.finishedAt, statusAt: show.statusAt, day: show.day, watched: { ...show.watched } };
+  show.status = status; show.finishedAt = Date.now(); show.statusAt = Date.now(); show.day = null;
+  if (rating !== undefined) show.rating = rating || null;
+  if (status === 'completed') {
+    // Completing means every episode is watched.
+    const t = track(show);
+    if (t.total && t.watched < t.total) { show.watched[t.season] = t.total; show.progressAt = Date.now(); }
+  }
+  save(); render();
+  syncStatus(show, { status, rating, wasDropped: prev.status === 'dropped' });
+  toast(tr(status === 'completed' ? 'toast.completed' : 'toast.dropped', { title: titleOf(show) }), {
+    action: { label: tr('action.undo'), fn: () => {
+      Object.assign(show, prev); if (!prev.status) delete show.status;
+      save(); render(); flash(show.key);
+      syncStatus(show, { status: prev.status, rating: rating === undefined ? undefined : prev.rating || null, wasDropped: status === 'dropped' });
+    } },
+  });
+}
+
+function reactivate(show, { quiet = false } = {}) {
+  const wasDropped = show.status === 'dropped';
+  delete show.status; delete show.finishedAt; show.statusAt = Date.now(); show.day = null;
+  if (!quiet) { save(); render(); flash(show.key); }
+  syncStatus(show, { status: 'watching', wasDropped });
+}
+
+const RATINGS = [10, 9, 8, 7, 6, 5, 4, 3, 2, 1];
+// One dialog to finish a show: complete it, drop it, or just change the score (mode 'rate').
+function openComplete(show, { auto = false, mode = 'complete' } = {}) {
+  const d = show.data || {};
+  const editing = mode === 'rate';
+  const target = syncTarget(show);
+  const cur = show.rating || 0;
+  const titleKey = editing ? 'rate.titleEdit' : mode === 'drop' ? 'rate.titleDrop' : auto ? 'rate.titleAuto' : 'rate.title';
+  const okKey = editing ? 'btn.save' : mode === 'drop' ? 'rate.drop' : 'rate.complete';
+  const okClass = editing ? 'primary' : mode === 'drop' ? 'drop' : 'complete';
+  const signal = openDialog(dlg, `<form method="dialog" class="dform complete">
+    <div class="complete-head">
+      ${d.cover ? `<img src="${esc(d.cover)}" alt="" draggable="false">` : ''}
+      <div>
+        <h1>${trh(titleKey, { title: titleOf(show) })}</h1>
+        <p class="muted">${trh('rate.ask')}</p>
+      </div>
+    </div>
+    <div class="rate" role="radiogroup" aria-label="${trh('rate.ask')}">
+      ${RATINGS.slice().reverse().map((n) => `<label title="${trh('rate.' + n)}"><input type="radio" name="rating" value="${n}" ${n === cur ? 'checked' : ''}><span>${n}</span></label>`).join('')}
+    </div>
+    <p class="rate-label" aria-live="polite"></p>
+    ${target ? `<p class="muted small">${trh('rate.sync', { site: target })}</p>` : ''}
+    <div class="actions">
+      ${d.info ? `<button type="button" class="btn site-link" data-open>${siteLogo(d.info.label)}${trh('menu.openIn', { site: d.info.label })}</button>` : ''}
+      <span class="grow"></span>
+      <button value="cancel" class="btn" formnovalidate>${trh(auto ? 'rate.notNow' : 'btn.cancel')}</button>
+      <button value="ok" class="btn ${okClass}" autofocus>${trh(okKey)}</button>
+    </div>
+  </form>`);
+  const form = dlg.querySelector('form');
+  const label = dlg.querySelector('.rate-label');
+  const chosen = () => Number(form.rating.value) || 0;
+  const showLabel = (n) => { label.textContent = n ? `${n} · ${tr('rate.' + n)}` : tr('rate.none'); };
+  showLabel(cur);
+  // Clicking the selected score again clears it (the score is optional).
+  let before = cur;
+  form.addEventListener('pointerdown', (e) => { if (e.target.closest('.rate label')) before = chosen(); }, { signal });
+  form.addEventListener('click', (e) => {
+    const inp = e.target.closest('.rate input'); if (!inp) return;
+    if (e.detail && Number(inp.value) === before) { inp.checked = false; before = 0; }
+    showLabel(chosen());
+  }, { signal });
+  form.addEventListener('change', () => showLabel(chosen()), { signal });
+  dlg.querySelector('[data-open]')?.addEventListener('click', () => call('open', d.info.url), { signal });
+  dlg.addEventListener('close', () => {
+    if (dlg.returnValue !== 'ok') return;
+    const rating = chosen() || null;
+    if (editing) {
+      if (rating === (show.rating || null)) return;
+      show.rating = rating; show.statusAt = Date.now(); save(); render();
+      syncStatus(show, { status: show.status, rating });
+      toast(tr('toast.rated', { title: titleOf(show) }));
+    } else setStatus(show, mode === 'drop' ? 'dropped' : 'completed', rating);
+  }, { signal });
+}
+
+function toBacklog(show) {
+  if (show.status) reactivate(show, { quiet: true });
+  show.day = autoBucket(show) === 'backlog' ? null : 'backlog';
+  save(); render(); flash(show.key);
 }
 
 /* ================= Menu ================= */
 
 const menu = $('#menu');
+// btn: the ⋯ button, or a {x, y} point for right-click.
 function openMenu(key, btn) {
   const show = findShow(key);
   const d = show.data || {};
@@ -650,17 +840,31 @@ function openMenu(key, btn) {
     d.links?.anilist && d.info?.label !== 'AniList' && ['open:' + d.links.anilist, tr('menu.openIn', { site: 'AniList' })],
     d.links?.tvmaze && ['open:' + d.links.tvmaze, tr('menu.openIn', { site: 'TVmaze' })],
     ['refresh-one', tr('menu.refresh')],
-    show.day != null && !show.archived && ['auto-day', tr('menu.autoDay')],
-    show.archived ? ['unarchive', tr('menu.unarchive')] : ['archive', tr('menu.archive')],
+    show.day != null && !show.status && ['auto-day', tr('menu.autoDay')],
+    bucketOf(show) !== 'backlog' && ['backlog', tr('menu.backlog')],
+    show.status && ['reactivate', tr('menu.reactivate')],
+    'sep',
+    show.status !== 'completed' && ['complete', tr('menu.complete')],
+    !show.status && ['drop', tr('menu.drop')],
+    show.status && ['rate', tr('menu.rate')],
+    'sep',
     ['delete', tr('menu.delete')],
   ].filter(Boolean);
   const site = (a) => (a === 'info' ? d.info.label : a === 'open:' + d.links?.anilist ? 'AniList' : a === 'open:' + d.links?.tvmaze ? 'TVmaze' : null);
-  menu.innerHTML = items.map(([a, l]) => `<button type="button" data-menu="${esc(a)}" ${a === 'delete' ? 'class="danger"' : ''}>${site(a) ? siteLogo(site(a)) : ''}${esc(l)}</button>`).join('');
+  const cls = { delete: 'danger', complete: 'm-complete', drop: 'm-drop' };
+  const icon = { complete: '✓', drop: '✕' };
+  menu.innerHTML = items.map((it) => (it === 'sep' ? '<hr>' : `<button type="button" data-menu="${esc(it[0])}" ${cls[it[0]] ? `class="${cls[it[0]]}"` : ''}>${site(it[0]) ? siteLogo(site(it[0])) : icon[it[0]] ? `<span class="m-ic">${icon[it[0]]}</span>` : ''}${esc(it[1])}</button>`)).join('');
   menu.dataset.key = key;
   menu.showPopover();
-  const r = btn.getBoundingClientRect(); const m = menu.getBoundingClientRect();
-  menu.style.left = Math.max(8, Math.min(innerWidth - m.width - 8, r.right - m.width)) + 'px';
-  menu.style.top = (r.bottom + m.height + 8 > innerHeight ? r.top - m.height - 4 : r.bottom + 4) + 'px';
+  const m = menu.getBoundingClientRect();
+  if (btn instanceof Element) {
+    const r = btn.getBoundingClientRect();
+    menu.style.left = Math.max(8, Math.min(innerWidth - m.width - 8, r.right - m.width)) + 'px';
+    menu.style.top = (r.bottom + m.height + 8 > innerHeight ? r.top - m.height - 4 : r.bottom + 4) + 'px';
+  } else {
+    menu.style.left = Math.max(8, Math.min(innerWidth - m.width - 8, btn.x)) + 'px';
+    menu.style.top = Math.max(8, btn.y + m.height + 8 > innerHeight ? btn.y - m.height : btn.y) + 'px';
+  }
   menu.querySelector('button')?.focus();
 }
 
@@ -673,8 +877,11 @@ menu.addEventListener('click', async (e) => {
   else if (a === 'info') call('open', show.data.info.url);
   else if (a.startsWith('open:')) call('open', a.slice(5));
   else if (a === 'auto-day') { show.day = null; save(); render(); flash(show.key); }
-  else if (a === 'archive') { show.archived = true; save(); render(); toast(tr('toast.archived', { title: titleOf(show) }), { action: { label: tr('action.undo'), fn: () => { show.archived = false; save(); render(); } } }); }
-  else if (a === 'unarchive') { show.archived = false; show.day = null; save(); render(); flash(show.key); }
+  else if (a === 'complete') openComplete(show);
+  else if (a === 'drop') openComplete(show, { mode: 'drop' });
+  else if (a === 'rate') openComplete(show, { mode: 'rate' });
+  else if (a === 'reactivate') reactivate(show);
+  else if (a === 'backlog') toBacklog(show);
   else if (a === 'delete') confirmDelete(show);
   else if (a === 'refresh-one') refreshOne(show);
 });
@@ -717,7 +924,10 @@ function confirmDelete(show) {
   </form>`);
   dlg.addEventListener('close', () => {
     if (dlg.returnValue === 'delete') {
-      const i = D.shows.indexOf(show); D.shows.splice(i, 1); save(); render();
+      const i = D.shows.indexOf(show); D.shows.splice(i, 1);
+      // Don't bring it back from the MAL "Watching" list on the next sync.
+      const mal = show.data?.ids?.mal; if (mal) { S().syncIgnore ||= []; if (!S().syncIgnore.includes(mal)) S().syncIgnore.push(mal); }
+      save(); render();
       toast(tr('toast.deleted', { title: titleOf(show) }), { action: { label: tr('action.undo'), fn: () => { D.shows.splice(i, 0, show); save(); render(); } } });
     }
     dlg.returnValue = '';
@@ -909,6 +1119,12 @@ async function openSettings() {
       <label class="inline"><input type="radio" name="view" value="grid" ${S().view !== 'list' ? 'checked' : ''}> ${trh('settings.grid')}</label>
       <label class="inline"><input type="radio" name="view" value="list" ${S().view === 'list' ? 'checked' : ''}> ${trh('settings.list')}</label>
       <p class="muted">${trh('settings.timezone', { tz: rawHtml(`<b>${esc(Intl.DateTimeFormat().resolvedOptions().timeZone)}</b>`) })}</p>
+      <div>
+        <span class="muted small-label">${trh('settings.showOnCards')}</span>
+        <label class="inline"><input type="checkbox" name="showTime" ${shows('time') ? 'checked' : ''}> ${trh('settings.showTime')}</label>
+        <label class="inline"><input type="checkbox" name="showScore" ${shows('score') ? 'checked' : ''}> ${trh('settings.showScore')}</label>
+        <label class="inline"><input type="checkbox" name="showPending" ${shows('pending') ? 'checked' : ''}> ${trh('settings.showPending')}</label>
+      </div>
       <div class="two">
         <label>${trh('settings.language')}<select name="lang">${langOpts}</select></label>
         <label>${trh('settings.titles')}
@@ -918,8 +1134,12 @@ async function openSettings() {
     </fieldset>
     <fieldset><legend>${trh('settings.accounts')}</legend>
       <p class="muted">${trh('settings.accountsHint')}</p>
-      ${acc('mal', tr('settings.mal'), AUTH.mal, `<button type="button" class="btn small" data-set="mal-import">${trh('settings.malImport')}</button>`)}
+      ${acc('mal', tr('settings.mal'), AUTH.mal)}
       ${acc('trakt', tr('settings.trakt'), AUTH.trakt)}
+      <div class="acc">
+        <label class="inline"><input type="checkbox" name="autoSync" ${S().autoSync === false ? '' : 'checked'}> ${trh('settings.autoSync')}</label>
+        ${AUTH.mal.connected || AUTH.trakt.connected ? `<button type="button" class="btn small" data-set="sync-now">${trh('settings.syncNow')}</button>` : ''}
+      </div>
     </fieldset>
     <fieldset><legend>${trh('settings.data')}</legend>
       <div class="row-btns">
@@ -952,6 +1172,8 @@ async function openSettings() {
   const onChange = async (e) => {
     const f = new FormData(form);
     S().view = f.get('view'); S().titleLang = f.get('titleLang');
+    if (f.get('autoSync')) delete S().autoSync; else S().autoSync = false;
+    S().hide = { time: !f.get('showTime'), score: !f.get('showScore'), pending: !f.get('showPending') };
     const lang = f.get('lang');
     const langChanged = (S().lang || 'auto') !== lang;
     if (lang === 'auto') delete S().lang; else S().lang = lang;
@@ -968,11 +1190,11 @@ async function openSettings() {
     const a = b.dataset.set;
     await onChange();
     try {
-      if (a === 'mal-on') { b.disabled = true; b.textContent = tr('settings.waitingBrowser'); AUTH = await call('malConnect'); toast(tr('settings.malConnected')); await refreshAll({ quiet: true }); openSettings(); }
+      if (a === 'mal-on') { b.disabled = true; b.textContent = tr('settings.waitingBrowser'); AUTH = await call('malConnect'); toast(tr('settings.malConnected')); openSettings(); await syncNow(); }
       else if (a === 'mal-off') { AUTH = await call('malDisconnect'); openSettings(); }
       else if (a === 'trakt-on') { await traktConnect(); openSettings(); }
       else if (a === 'trakt-off') { AUTH = await call('traktDisconnect'); openSettings(); }
-      else if (a === 'mal-import') { dlg.close(); await importMalWatching(); }
+      else if (a === 'sync-now') { dlg.close(); await syncNow(); }
       else if (a === 'update') {
         if (UPDATE.status === 'ready') call('updateInstall');
         else if (UPDATE.status === 'available') call('open', UPDATE.url);
@@ -983,7 +1205,7 @@ async function openSettings() {
       else if (a === 'import-json') {
         const nd = await call('importBackup');
         if (nd) {
-          const { creds, lang } = S(); D = nd; D.settings ||= {}; D.settings.creds = creds;
+          const { creds, lang } = S(); D = nd; D.settings ||= {}; D.settings.creds = creds; migrate();
           if (lang) D.settings.lang = lang; else delete D.settings.lang;
           save(); render(); dlg.close(); toast(tr('settings.restored', { n: D.shows.length }));
         }
@@ -1015,28 +1237,13 @@ async function traktConnect() {
   try {
     AUTH = await call('traktPoll');
     toast(tr('trakt.connected'));
-    await refreshAll({ quiet: true });
+    syncNow();
   } finally {
     dlg2.removeEventListener('close', onClose);
     if (dlg2.open) dlg2.close();
   }
 }
 
-async function importMalWatching() {
-  toast(tr('malImport.reading'));
-  const list = await call('malList');
-  const watching = list.filter((x) => x.status === 'watching' && !D.shows.some((s) => s.data?.ids?.mal === x.malId));
-  let n = 0;
-  for (const x of watching) {
-    try {
-      const d = await call('fetchOne', { type: 'mal', id: x.malId });
-      const show = makeShow(d); show.watched[1] = x.watched; show.progressAt = x.updatedAt;
-      D.shows.push(show); n++;
-    } catch {}
-  }
-  save(); render();
-  toast(n ? tr('malImport.done', { n }) : tr('malImport.none'));
-}
 
 
 /* ================= Board events ================= */
@@ -1063,6 +1270,13 @@ board.addEventListener('click', (e) => {
   else if (act === 'info') call('open', show.data.info.url);
   else if (act === 'menu') openMenu(key, actEl);
   else if (act === 'edit') openEdit(key);
+});
+
+// Right-click on a show opens its menu too (not on its buttons' own text, which has no menu anyway).
+board.addEventListener('contextmenu', (e) => {
+  const card = e.target.closest('[data-key]'); if (!card) return;
+  e.preventDefault();
+  openMenu(card.dataset.key, { x: e.clientX, y: e.clientY });
 });
 
 // A site without a reachable favicon: fall back to the play symbol (error events don't bubble, so capture).
@@ -1109,12 +1323,12 @@ board.addEventListener('drop', (e) => {
   e.preventDefault();
   const show = findShow(dragKey); if (!show) return;
   const raw = zone.dataset.bucket;
-  if (raw === 'archive') { show.archived = true; }
-  else {
-    const b = /^\d$/.test(raw) ? Number(raw) : raw;
-    show.archived = false;
-    show.day = b === autoBucket(show) ? null : b;
-  }
+  if (raw === show.status) return;
+  if (raw === 'completed') { openComplete(show); return; }
+  if (raw === 'dropped') { openComplete(show, { mode: 'drop' }); return; }
+  const b = /^\d$/.test(raw) ? Number(raw) : raw;
+  if (show.status) reactivate(show, { quiet: true });
+  show.day = b === autoBucket(show) ? null : b;
   save(); render(); flash(show.key);
 });
 
@@ -1165,6 +1379,7 @@ window.api.onMaximized((v) => document.documentElement.classList.toggle('maximiz
 (async function boot() {
   D = await call('load');
   D.shows ||= []; D.settings ||= {};
+  migrate();
   await loadI18n(S().lang).catch((e) => console.error(e));
   setupLocale();
   AUTH = await call('authStatus').catch(() => AUTH);
@@ -1172,6 +1387,7 @@ window.api.onMaximized((v) => document.documentElement.classList.toggle('maximiz
   render();
   checkPremieres();
   if (D.shows.length && (!S().lastRefresh || Date.now() - S().lastRefresh > 10 * 60e3)) refreshAll({ quiet: true });
+  else if (AUTH.mal.connected || AUTH.trakt.connected) pullAccounts().then((n) => { save(); render(); return n; });
   setInterval(() => refreshAll({ quiet: true }), REFRESH_EVERY);
   // Re-render every minute so countdowns and amber/red states stay current.
   setInterval(() => { if (!document.querySelector('dialog[open]') && !dragKey) render(); checkPremieres(); }, 60e3);

@@ -18,7 +18,7 @@ Pegas un enlace y la app se encarga del resto: títulos, carátula, nota, día y
 
   Haz clic en una casilla para marcar hasta ese episodio, o usa **+ / −**.
 - **Dos vistas:** cuadrícula semanal compacta, con la nota en la esquina de la carátula, o lista con cada día desplegable.
-- **Próximos estrenos y Pendientes:** las series que aún no han empezado van a *Próximos estrenos*, ordenadas por fecha. Las terminadas o en pausa van a *Pendientes*. También puedes archivar series.
+- **Próximos estrenos y Pendientes:** las series que aún no han empezado van a *Próximos estrenos*, ordenadas por fecha. Las terminadas o en pausa van a *Pendientes*. Al ver el último episodio, ShowTracker te ofrece puntuar la serie (del 1 al 10) y la pasa a *Completadas*; las que dejas de ver pueden ir a *Abandonadas*. Con una cuenta de MyAnimeList o Trakt conectada, el estado y la puntuación se guardan también allí.
 - **Botón Ver con el color de cada plataforma:** Crunchyroll, Netflix, Prime Video, HBO Max, Disney+, Stremio, Viki, etc. Si no pones un enlace, se usa el que da la fuente de datos, o una búsqueda en la plataforma. Los enlaces de `web.stremio.com` se abren directamente en la app de Stremio.
 - **Cuentas opcionales:**
   - **MyAnimeList:** los episodios que marcas se sincronizan con tu lista, y puedes importar tus animes de «Viendo».

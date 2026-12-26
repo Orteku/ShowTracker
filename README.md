@@ -18,7 +18,7 @@ Paste a link and the app does the rest: titles, cover, score, airing day and tim
 
   Click a box to mark everything up to that episode, or use **+ / −**.
 - **Two views:** a compact weekly grid with the score on the cover, or a list with a collapsible section per day.
-- **Upcoming premieres and Backlog:** shows that haven't started yet go to *Upcoming premieres*, sorted by date, and move to their day when they premiere (with a notification). Finished or paused shows go to *Backlog*. You can also archive shows.
+- **Upcoming premieres and Backlog:** shows that haven't started yet go to *Upcoming premieres*, sorted by date, and move to their day when they premiere (with a notification). Finished or paused shows go to *Backlog*. When you watch the last episode, ShowTracker offers to rate the show (1–10) and moves it to *Completed*; shows you stop watching can go to *Dropped*. With a MyAnimeList or Trakt account connected, the status and score are saved there too.
 - **Watch button in each platform's colour:** Crunchyroll, Netflix, Prime Video, HBO Max, Disney+, Stremio, Viki, etc. If you don't set a link, the one from the data source is used, or a search on the platform. `web.stremio.com` links open straight in the Stremio app.
 - **Optional accounts:**
   - **MyAnimeList:** episodes you mark are synced to your list, and you can import your “Watching” anime.

@@ -104,9 +104,12 @@ class Sync {
 
   malDisconnect() { this.auth.del('mal'); return this.status(); }
 
-  async malUpdate({ malId, watched, total }) {
-    const status = total && watched >= total ? 'completed' : 'watching';
-    const r = await this.#mal('PATCH', `/anime/${malId}/my_list_status`, { num_watched_episodes: String(watched), status });
+  // status: watching | completed | dropped. score: 1-10, or 0 to clear it; left out = unchanged.
+  async malUpdate({ malId, watched, status = 'watching', score }) {
+    const form = { status };
+    if (watched != null) form.num_watched_episodes = String(watched);
+    if (score != null) form.score = String(score);
+    const r = await this.#mal('PATCH', `/anime/${malId}/my_list_status`, form);
     return { updatedAt: Date.parse(r.updated_at) || Date.now() };
   }
 
@@ -116,7 +119,7 @@ class Sync {
     let path = '/users/@me/animelist?fields=list_status,num_episodes&limit=1000&nsfw=true';
     while (path) {
       const r = await this.#mal('GET', path);
-      for (const d of r.data) items.push({ malId: d.node.id, title: d.node.title, watched: d.list_status.num_episodes_watched, status: d.list_status.status, updatedAt: Date.parse(d.list_status.updated_at) || 0 });
+      for (const d of r.data) items.push({ malId: d.node.id, title: d.node.title, watched: d.list_status.num_episodes_watched, status: d.list_status.status, score: d.list_status.score || 0, updatedAt: Date.parse(d.list_status.updated_at) || 0 });
       path = r.paging?.next ? r.paging.next.replace('https://api.myanimelist.net/v2', '') : null;
     }
     return items;
@@ -198,19 +201,39 @@ class Sync {
     return a.access;
   }
 
+  #traktIds(ids) {
+    const out = {};
+    if (ids.imdb) out.imdb = ids.imdb;
+    if (ids.tvdb) out.tvdb = ids.tvdb;
+    if (!out.imdb && !out.tvdb) throw new Error(t('err.traktNoIds'));
+    return out;
+  }
+
+  async #traktPost(path, body) {
+    const token = await this.#traktToken();
+    await json('https://api.trakt.tv' + path, { method: 'POST', headers: this.#traktHeaders(token), body: JSON.stringify(body) });
+    return { updatedAt: Date.now() };
+  }
+
   // Marks episodes (from, to] as watched, or [to+1, from] as unwatched, in one season.
   async traktProgress({ ids, season, from, to }) {
     if (from === to) return {};
-    const token = await this.#traktToken();
     const lo = Math.min(from, to) + 1; const hi = Math.max(from, to);
     const episodes = []; for (let n = lo; n <= hi; n++) episodes.push({ number: n });
-    const show = { ids: {}, seasons: [{ number: season, episodes }] };
-    if (ids.imdb) show.ids.imdb = ids.imdb;
-    if (ids.tvdb) show.ids.tvdb = ids.tvdb;
-    if (!show.ids.imdb && !show.ids.tvdb) throw new Error(t('err.traktNoIds'));
-    const path = to > from ? '/sync/history' : '/sync/history/remove';
-    await json('https://api.trakt.tv' + path, { method: 'POST', headers: this.#traktHeaders(token), body: JSON.stringify({ shows: [show] }) });
-    return { updatedAt: Date.now() };
+    const show = { ids: this.#traktIds(ids), seasons: [{ number: season, episodes }] };
+    return this.#traktPost(to > from ? '/sync/history' : '/sync/history/remove', { shows: [show] });
+  }
+
+  // Rates the whole show 1-10; null removes the rating.
+  async traktRate({ ids, rating }) {
+    const show = { ids: this.#traktIds(ids) };
+    if (rating) return this.#traktPost('/sync/ratings', { shows: [{ ...show, rating }] });
+    return this.#traktPost('/sync/ratings/remove', { shows: [show] });
+  }
+
+  // Trakt's "Drop show": hides it from progress / up next. dropped=false undoes it.
+  async traktDrop({ ids, dropped }) {
+    return this.#traktPost(dropped ? '/users/hidden/dropped' : '/users/hidden/dropped/remove', { shows: [{ ids: this.#traktIds(ids) }] });
   }
 
   async traktWatched() {
