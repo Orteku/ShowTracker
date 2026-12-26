@@ -12,7 +12,7 @@ const REPO = 'ShowTracker';
 const RELEASES = `https://github.com/${OWNER}/${REPO}/releases/latest`;
 // updates/latest.yml in the repo (written by scripts/feed.js), so the release page stays clean.
 const FEED = `https://raw.githubusercontent.com/${OWNER}/${REPO}/main/updates`;
-const EVERY = 6 * 3600e3;
+const EVERY = 3600e3; // every hour while open, and when the window comes back after an hour away
 
 const isPortable = () => !!require('./portable').portableDir();
 
@@ -49,13 +49,19 @@ class Updater {
 
   start() {
     if (!app.isPackaged) return; // running from source: nothing to update
-    setTimeout(() => this.check(), 15e3);
+    setTimeout(() => this.check(), 3e3);
     setInterval(() => this.check(), EVERY);
+  }
+
+  // Called when the window gets focus: catches releases made while the app sat in the background.
+  checkIfStale() {
+    if (app.isPackaged && Date.now() - (this.lastCheck || 0) > EVERY) this.check();
   }
 
   async check() {
     if (!app.isPackaged) { this.#set({ status: 'dev' }); return this.state; }
     if (this.state.status === 'downloading' || this.state.status === 'ready') return this.state;
+    this.lastCheck = Date.now();
     this.#set({ status: 'checking' });
     try {
       if (this.au) { await this.au.checkForUpdates(); return this.state; }

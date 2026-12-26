@@ -50,6 +50,7 @@ function createWindow() {
   // Windows draws no top edge for this kind of window, so the page draws it (not while maximized).
   const sendMax = () => win.webContents.send('win:maximized', win.isMaximized());
   win.on('maximize', sendMax); win.on('unmaximize', sendMax);
+  win.on('focus', () => updater?.checkIfStale());
   win.webContents.on('did-finish-load', sendMax);
   const remember = () => {
     data.settings.maximized = win.isMaximized();
