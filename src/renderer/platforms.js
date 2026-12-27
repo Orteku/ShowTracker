@@ -33,8 +33,12 @@ function platformByName(name) {
   return PLATFORMS.find((p) => p.aliases.includes(n) || p.name.toLowerCase() === n) || null;
 }
 
-// Web Stremio links (web.stremio.com/#/detail/...) open in the desktop app.
+// Stremio links open in the desktop app instead of the browser:
+// - web links: web.stremio.com/#/detail/series/tt123 → stremio:///detail/series/tt123
+// - share links: strem.io/s/series/tokyo-revengers-13196080 → stremio:///detail/series/tt13196080
 function openableUrl(url) {
+  const share = url.match(/^https?:\/\/(?:www\.)?strem\.io\/s\/(movie|series)\/(?:[^/?#]*-)?(\d{6,})\/?(?:[?#].*)?$/i);
+  if (share) return `stremio:///detail/${share[1].toLowerCase()}/tt${share[2]}`;
   const m = url.match(/^https?:\/\/[^/]*(?:stremio\.com|strem\.io)[^#]*#\/(.+)$/i);
   return m ? 'stremio:///' + m[1] : url;
 }
