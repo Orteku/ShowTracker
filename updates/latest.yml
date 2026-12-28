@@ -1,8 +1,8 @@
-version: 0.3.2
+version: 0.3.3
 files:
-  - url: https://github.com/Orteku/ShowTracker/releases/download/v0.3.2/ShowTracker-Setup-0.3.2.exe
-    sha512: V/32+k40h7Ujv1R1DL43Sg+fBu12bibaqEFs1alwGBpyA0UdhY6Jj4OPm5PAtaG0vh9evqp8W0/RGePe1KC0Qg==
-    size: 121827506
-path: https://github.com/Orteku/ShowTracker/releases/download/v0.3.2/ShowTracker-Setup-0.3.2.exe
-sha512: V/32+k40h7Ujv1R1DL43Sg+fBu12bibaqEFs1alwGBpyA0UdhY6Jj4OPm5PAtaG0vh9evqp8W0/RGePe1KC0Qg==
-releaseDate: '2026-12-27T14:57:59.905Z'
+  - url: https://github.com/Orteku/ShowTracker/releases/download/v0.3.3/ShowTracker-Setup-0.3.3.exe
+    sha512: Iviu87ielcEccZdHHVDOfmYs296Eee90Ujf9GvpP7PMxBMmcdybWBGIOpETHv7X/rmWtgal0m8siMVrRRae1vA==
+    size: 121827856
+path: https://github.com/Orteku/ShowTracker/releases/download/v0.3.3/ShowTracker-Setup-0.3.3.exe
+sha512: Iviu87ielcEccZdHHVDOfmYs296Eee90Ujf9GvpP7PMxBMmcdybWBGIOpETHv7X/rmWtgal0m8siMVrRRae1vA==
+releaseDate: '2026-12-28T15:32:29.520Z'
