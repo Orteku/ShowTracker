@@ -162,6 +162,8 @@
   "settings.showTime": "Hora de emisión",
   "settings.showScore": "Puntuación",
   "settings.showPending": "Episodios pendientes",
+  "settings.autoBacklog": "Mover a Pendientes las series terminadas {days} días después de su último episodio",
+  "settings.autoBacklogDays": "Días",
   "settings.language": "Idioma",
   "settings.languageAuto": "Automático ({name})",
   "settings.titles": "Títulos de anime",

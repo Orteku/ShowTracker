@@ -161,7 +161,14 @@ function autoBucket(show, t = track(show)) {
     if (premiere) { if (caughtUp || !gp) return 'upcoming'; }
     else if (daysTo <= 21) return weekday(gn.at);
   }
-  if (gp && now - gp.at < 10 * DAY) return weekday(gp.at);
+  if (gp) {
+    // A show you followed while it aired stays on its day after its last episode, unless the user
+    // turned on "move finished shows to Backlog after N days". One added after it had finished
+    // (an old show to catch up on) goes to Backlog after 10 days, as before.
+    const followed = gp.at > (show.addedAt || 0) - 10 * DAY;
+    const keep = !followed ? 10 * DAY : S().autoBacklog ? (S().autoBacklogDays ?? 7) * DAY : Infinity;
+    if (now - gp.at < keep) return weekday(gp.at);
+  }
   if (!gp && (d.status === 'upcoming' || d.status === 'tba' || (d.startAt && d.startAt > now))) return 'upcoming';
   return 'backlog';
 }
@@ -372,8 +379,9 @@ function cardHtml({ show, t }, bucket) {
     if (at && weekday(at) === bucket && at - Date.now() < 7 * DAY && at > Date.now() && !ne.noTime) chip = `<span class="chip time">${esc(fmtTime.format(at))}</span>`;
     else if (t.prevEp?.at && weekday(t.prevEp.at) === bucket && Date.now() - t.prevEp.at < 7 * DAY) chip = `<span class="chip done" title="${trh('card.airedThisWeek')}">${t.prevEp.noTime ? '' : esc(fmtTime.format(t.prevEp.at)) + ' '}✓</span>`;
   }
-  const gp = show.data && globalPrev(show.data);
-  const premiere = gp?.n === 1 && Date.now() - gp.at < 7 * DAY;
+  // "Premiere" while the first episode of this season is new (under a week) and not watched yet.
+  const ep1 = t.eps?.[0];
+  const premiere = ep1?.n === 1 && ep1.at && ep1.at <= Date.now() && Date.now() - ep1.at < 7 * DAY && t.watched === 0;
   const tip = [titleOf(show), ...altTitles(show)].join('\n');
   const bar = t.total > 26
     ? `<div class="bar" title="${trh('card.bar', { w: t.watched, a: t.airedCount, t: t.total })}"><i class="w" style="width:${(100 * t.watched) / t.total}%"></i><i class="a" style="width:${(100 * Math.max(0, t.airedCount - t.watched)) / t.total}%"></i></div>`
@@ -1125,6 +1133,7 @@ async function openSettings() {
         <label class="inline"><input type="checkbox" name="showScore" ${shows('score') ? 'checked' : ''}> ${trh('settings.showScore')}</label>
         <label class="inline"><input type="checkbox" name="showPending" ${shows('pending') ? 'checked' : ''}> ${trh('settings.showPending')}</label>
       </div>
+      <label class="inline"><input type="checkbox" name="autoBacklog" ${S().autoBacklog ? 'checked' : ''}> ${trh('settings.autoBacklog', { days: rawHtml(`<input type="number" name="autoBacklogDays" class="days" min="1" max="365" value="${S().autoBacklogDays ?? 7}" aria-label="${trh('settings.autoBacklogDays')}">`) })}</label>
       <div class="two">
         <label>${trh('settings.language')}<select name="lang">${langOpts}</select></label>
         <label>${trh('settings.titles')}
@@ -1173,6 +1182,9 @@ async function openSettings() {
     const f = new FormData(form);
     S().view = f.get('view'); S().titleLang = f.get('titleLang');
     if (f.get('autoSync')) delete S().autoSync; else S().autoSync = false;
+    S().autoBacklog = !!f.get('autoBacklog');
+    const days = Math.round(Number(f.get('autoBacklogDays')));
+    S().autoBacklogDays = days >= 1 && days <= 365 ? days : 7;
     S().hide = { time: !f.get('showTime'), score: !f.get('showScore'), pending: !f.get('showPending') };
     const lang = f.get('lang');
     const langChanged = (S().lang || 'auto') !== lang;

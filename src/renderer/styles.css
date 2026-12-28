@@ -206,6 +206,7 @@ dialog::backdrop { background: rgb(0 0 0 / .55); overflow: hidden; overscroll-be
 /* ---------- Complete / rate dialog ---------- */
 dialog:has(.complete) { max-width: min(470px, 92vw); }
 .small-label { display: block; font-size: 13px; margin-bottom: 6px; }
+.dform input.days[type=number] { width: 58px; padding: 3px 6px; margin: 0 2px; text-align: center; }
 .complete-head { display: flex; gap: 14px; align-items: center; }
 .complete-head img { width: 56px; height: 80px; object-fit: cover; border-radius: 6px; flex: none; }
 .complete-head h1 { line-height: 1.3; }

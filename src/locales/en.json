@@ -162,6 +162,8 @@
   "settings.showTime": "Airing time",
   "settings.showScore": "Score",
   "settings.showPending": "Unwatched episodes",
+  "settings.autoBacklog": "Move finished shows to Backlog {days} days after their last episode",
+  "settings.autoBacklogDays": "Days",
   "settings.language": "Language",
   "settings.languageAuto": "Automatic ({name})",
   "settings.titles": "Anime titles",
