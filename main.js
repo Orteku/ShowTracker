@@ -4,7 +4,7 @@ const path = require('node:path');
 const fs = require('node:fs');
 const sources = require('./src/main/sources');
 const { Store, loadDefaultCreds } = require('./src/main/store');
-const { Sync, MAL_REDIRECT } = require('./src/main/sync');
+const { Sync, MAL_REDIRECT, ANILIST_REDIRECT } = require('./src/main/sync');
 const i18n = require('./src/main/i18n');
 const { Updater } = require('./src/main/updater');
 const { t } = i18n;
@@ -24,6 +24,7 @@ function creds() {
   return {
     mal: { clientId: s.malClientId || d.mal?.clientId || '', clientSecret: s.malClientSecret || d.mal?.clientSecret || '' },
     trakt: { clientId: s.traktClientId || d.trakt?.clientId || '', clientSecret: s.traktClientSecret || d.trakt?.clientSecret || '' },
+    anilist: { clientId: s.anilistClientId || d.anilist?.clientId || '' },
   };
 }
 
@@ -152,7 +153,7 @@ app.whenReady().then(() => {
   data = store.load();
   data.settings ||= {};
   i18n.setLang(i18n.resolve(data.settings.lang, app.getPreferredSystemLanguages()));
-  sync = new Sync(store.auth, creds, () => { const d = defaults(); return { mal: !!d.mal?.clientId, trakt: !!d.trakt?.clientId }; });
+  sync = new Sync(store.auth, creds, () => { const d = defaults(); return { mal: !!d.mal?.clientId, trakt: !!d.trakt?.clientId, anilist: !!d.anilist?.clientId }; });
 
   handle('store:load', () => data);
   // Returns the strings for the chosen language ('auto' follows the system) and makes it current in main too.
@@ -176,8 +177,19 @@ app.whenReady().then(() => {
     const ref = sources.parseInput(input);
     if (ref.type === 'unknown-url') throw new Error(t('err.unknownUrl'));
     if (ref.type === 'search') return { candidates: await sources.searchAll(ref.q) };
+    if (ref.type === 'platform') {
+      const q = await sources.platformTitle(ref.url);
+      if (!q) return { needTitle: true, watch: ref.url };
+      return { candidates: await sources.searchAll(q), watch: ref.url, q };
+    }
     if (ref.type === 'mdl') return resolveMDL(ref);
-    return { show: await sources.withMalScore(await sources.fetchOne(ref)) };
+    if (ref.type === 'trakt') {
+      const ids = await sync.traktShowIds(ref.slug);
+      const next = ids.imdb ? { type: 'imdb', id: ids.imdb } : ids.tvdb ? { type: 'tvdb', id: ids.tvdb } : null;
+      if (!next) throw new Error(t('err.linkNotFound', { site: 'Trakt' }));
+      return { show: await sources.fetchOne(next) };
+    }
+    return { show: await sources.withMalScore(await sources.fetchOne(ref)), watch: ref.watch };
   });
   handle('show:fetch', async (ref) => sources.withMalScore(await sources.fetchOne(ref)));
   handle('shows:refresh', (items) => sources.refresh(items));
@@ -207,6 +219,11 @@ app.whenReady().then(() => {
   handle('mal:disconnect', () => sync.malDisconnect());
   handle('mal:update', (p) => sync.malUpdate(p));
   handle('mal:list', () => sync.malList());
+  handle('anilist:redirect', () => ANILIST_REDIRECT);
+  handle('anilist:connect', () => sync.anilistConnect());
+  handle('anilist:disconnect', () => sync.anilistDisconnect());
+  handle('anilist:update', (p) => sync.anilistUpdate(p));
+  handle('anilist:list', () => sync.anilistList());
   handle('trakt:start', () => sync.traktStart());
   handle('trakt:poll', () => sync.traktPoll());
   handle('trakt:cancel', () => sync.traktCancel());
@@ -222,7 +239,8 @@ app.whenReady().then(() => {
 
   createWindow();
   updater = new Updater((s) => { if (win && !win.isDestroyed()) win.webContents.send('update:state', s); });
-  updater.start();
+  // Start checking once the page is up, so the notice isn't sent before anyone listens.
+  win.webContents.once('did-finish-load', () => updater.start());
 });
 
 app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });

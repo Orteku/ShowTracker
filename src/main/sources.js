@@ -195,17 +195,134 @@ async function tvmazeShow(id) {
   return normalizeTv(await json(`https://api.tvmaze.com/shows/${id}?embed=episodes`));
 }
 
-async function tvmazeByImdb(imdb) {
-  const res = await http(`https://api.tvmaze.com/lookup/shows?imdb=${encodeURIComponent(imdb)}`);
+// key: imdb | thetvdb
+async function tvmazeLookup(key, id) {
+  const res = await http(`https://api.tvmaze.com/lookup/shows?${key}=${encodeURIComponent(id)}`);
   if (res.status === 404) return null;
   if (!res.ok) throw new Error(t('err.http', { host: 'TVmaze', status: res.status }));
   const s = await res.json();
   return tvmazeShow(s.id);
 }
+const tvmazeByImdb = (imdb) => tvmazeLookup('imdb', imdb);
 
 async function tvmazeSearch(q) {
   const res = await json(`https://api.tvmaze.com/search/shows?q=${encodeURIComponent(q)}`);
   return res.slice(0, 6).map((r) => normalizeTv(r.show));
+}
+
+/* ---------------- Other sites (mapped to AniList / TVmaze) ---------------- */
+
+// A site's public page, to read the IMDb / AniList links it shows.
+async function page(url) {
+  const res = await http(url, { headers: { Accept: 'text/html' } }, 2);
+  if (!res.ok) throw new Error(t('err.http', { host: new URL(url).host, status: res.status }));
+  return res.text();
+}
+
+// Anime ID mappings between sites (arm.haglund.dev, open source). null when unknown.
+async function armIds(source, id) {
+  try {
+    const res = await http(`https://arm.haglund.dev/api/v2/ids?source=${source}&id=${encodeURIComponent(id)}`, {}, 2);
+    return res.ok ? await res.json() : null;
+  } catch { return null; }
+}
+
+async function animeFrom({ anilist, mal }) {
+  if (anilist) { const [a] = await anilistByIds({ anilist: [anilist] }); if (a) return a; }
+  if (mal) { const [a] = await anilistByIds({ mal: [mal] }); if (a) return a; }
+  return null;
+}
+
+// LiveChart, AniDB, Anime-Planet, aniSearch, Kitsu → AniList.
+async function animeFromSite(ref) {
+  let id = ref.id;
+  if (ref.source === 'kitsu' && !/^\d+$/.test(id)) {
+    const r = await json(`https://kitsu.io/api/edge/anime?filter[slug]=${encodeURIComponent(id)}&fields[anime]=slug`, { headers: { Accept: 'application/vnd.api+json' } });
+    id = r.data?.[0]?.id;
+  }
+  const ids = id && await armIds(ref.source, id);
+  let a = ids && await animeFrom({ anilist: ids.anilist, mal: ids.myanimelist });
+  // New shows can be missing from the mapping: LiveChart links to AniList and MAL on its page.
+  if (!a && ref.url && ref.source === 'livechart') {
+    const html = await page(ref.url);
+    a = await animeFrom({ anilist: +(html.match(/anilist\.co\/anime\/(\d+)/)?.[1] || 0), mal: +(html.match(/myanimelist\.net\/anime\/(\d+)/)?.[1] || 0) });
+  }
+  if (!a) throw new Error(t('err.linkNotFound', { site: ref.site }));
+  return a;
+}
+
+// TMDB, TheTVDB, TV Time, Serializd → TVmaze (through the IMDb or TheTVDB id).
+async function tvFromSite(ref) {
+  let s = null;
+  if (ref.tvdb) s = await tvmazeLookup('thetvdb', ref.tvdb);
+  if (!s && ref.url) {
+    const html = await page(ref.url);
+    const imdb = html.match(/imdb\.com\/title\/(tt\d{5,})/)?.[1];
+    if (imdb) s = await tvmazeByImdb(imdb);
+    const tvdb = !s && ref.source === 'tvdb' && html.match(/thetvdb\.com\/series\/(\d+)|data-id="(\d+)"/);
+    if (tvdb) s = await tvmazeLookup('thetvdb', tvdb[1] || tvdb[2]);
+  }
+  if (!s) throw new Error(t('err.linkNotFound', { site: ref.site }));
+  return s;
+}
+
+/* ---------------- Streaming platform links ---------------- */
+
+// Platforms don't share ids, so we read the show's title (from the page, or from the link itself)
+// and search for it. The pasted link becomes the show's "Watch" button.
+const PLATFORM_HOSTS = /(^|\.)(crunchyroll\.com|netflix\.com|primevideo\.com|amazon\.[a-z.]+|hbomax\.com|max\.com|hbo\.com|disneyplus\.com|tv\.apple\.com|viki\.com|hidive\.com|bilibili\.tv|bilibili\.com|youtube\.com|youtu\.be|skyshowtime\.com|movistarplus\.es|atresplayer\.com|rtve\.es|filmin\.es|hulu\.com|paramountplus\.com|peacocktv\.com)$/i;
+const STREMIO_HOSTS = /(^|\.)(stremio\.com|strem\.io)$/i;
+
+function hostOf(s) { try { return new URL(s).hostname.toLowerCase(); } catch { return ''; } }
+
+function decodeEntities(s) {
+  return s.replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16)))
+    .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(+d))
+    .replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+}
+
+// "Watch Demon Slayer: Kimetsu no Yaiba | Netflix" → "Demon Slayer: Kimetsu no Yaiba"
+function cleanPageTitle(raw) {
+  let s = decodeEntities(raw || '').replace(/[\u200e\u200f]/g, '').trim();
+  s = s.split(/\s+[|·]\s+/)[0];
+  s = s.replace(/^(?:prime video|amazon\.[a-z.]+)\s*:\s*/i, '')
+    .replace(/^(?:watch|ve|ver|mira|regarder|assista|guarda)\s+/i, '')
+    .replace(/\s+[-–]\s+(?:show|series|serie)\s+[-–]\s+apple tv.*$/i, '')
+    .replace(/\s*[-–:,]?\s*\(?(?:season|temporada|saison|staffel|stagione)\s+\d+\)?.*$/i, '')
+    .replace(/\s+[-–]\s+(?:watch|ver)\b.*$/i, '')
+    .trim();
+  // Error pages, bot checks and the site's own home-page title are not a show's title.
+  if (s.length < 2 || /just a moment|oops|¡?ups!?|404|not found|cannot be found|page you were looking|access denied|^(?:netflix|prime video|hbo max|max|disney\+|crunchyroll|bilibili|hidive|viki|youtube|apple tv)\b/i.test(s)) return null;
+  return s;
+}
+
+// The most title-like piece of the link: /series/GG5H5XQX4/frieren-beyond-journeys-end → "frieren beyond journeys end".
+const NOT_TITLE = new Set(['series', 'serie', 'show', 'shows', 'tv', 'title', 'detail', 'watch', 'play', 'browse', 'season', 'ficha', 'videos', 'video', 'gp', 'es', 'en', 'us']);
+function slugTitle(url) {
+  let parts;
+  try { parts = new URL(url).pathname.split('/').map(decodeURIComponent); } catch { return null; }
+  // An episode link's slug is the episode's name, not the show's.
+  if (parts.some((p) => /^(?:watch|episode|episodio|play)$/i.test(p))) return null;
+  const words = parts
+    .map((p) => p.replace(/^[0-9a-z]*\d[0-9a-z]*-(?=[a-z])/i, '')) // viki: 37350c-business-proposal
+    .filter((p) => /-/.test(p) && /[a-z]{3}/i.test(p) && !NOT_TITLE.has(p.toLowerCase()) && !/^entity-|^[0-9a-f-]{20,}$/i.test(p))
+    .map((p) => p.replace(/[-_]+/g, ' ').trim());
+  return words.sort((a, b) => b.length - a.length)[0] || null;
+}
+
+async function platformTitle(url) {
+  try {
+    const res = await http(url, { headers: { Accept: 'text/html', 'Accept-Language': 'en-US,en;q=0.8' }, timeout: 12000 }, 1);
+    if (res.ok) {
+      const html = await res.text();
+      const raw = html.match(/<meta[^>]+property="og:title"[^>]+content="([^"]*)"/i)?.[1]
+        || html.match(/<meta[^>]+content="([^"]*)"[^>]+property="og:title"/i)?.[1]
+        || html.match(/<title[^>]*>([^<]*)/i)?.[1];
+      const title = cleanPageTitle(raw);
+      if (title) return title;
+    }
+  } catch {}
+  return slugTitle(url);
 }
 
 /* ---------------- Input resolution ---------------- */
@@ -215,7 +332,26 @@ function parseInput(input) {
   let m;
   if ((m = s.match(/myanimelist\.net\/anime\/(\d+)/i))) return { type: 'mal', id: +m[1] };
   if ((m = s.match(/anilist\.co\/anime\/(\d+)/i))) return { type: 'anilist', id: +m[1] };
+  // Shikimori uses MAL ids (an optional letter in front: /animes/z52991-…).
+  if ((m = s.match(/shikimori\.(?:one|me|io)\/animes\/[a-z]?(\d+)/i))) return { type: 'mal', id: +m[1] };
+  if ((m = s.match(/livechart\.me\/anime\/(\d+)/i))) return { type: 'site', source: 'livechart', site: 'LiveChart', id: m[1], url: `https://www.livechart.me/anime/${m[1]}` };
+  if ((m = s.match(/anidb\.net\/(?:anime\/|perl-bin\/animedb\.pl\?.*\baid=)(\d+)/i))) return { type: 'site', source: 'anidb', site: 'AniDB', id: m[1] };
+  if ((m = s.match(/anime-planet\.com\/anime\/([a-z0-9-]+)/i))) return { type: 'site', source: 'anime-planet', site: 'Anime-Planet', id: m[1].toLowerCase() };
+  if ((m = s.match(/anisearch\.[a-z.]+\/anime\/(\d+)/i))) return { type: 'site', source: 'anisearch', site: 'aniSearch', id: m[1] };
+  if ((m = s.match(/kitsu\.(?:io|app)\/anime\/([a-z0-9-]+)/i))) return { type: 'site', source: 'kitsu', site: 'Kitsu', id: m[1].toLowerCase() };
+  if ((m = s.match(/themoviedb\.org\/tv\/(\d+)/i))) return { type: 'tvsite', source: 'tmdb', site: 'TMDB', url: `https://www.themoviedb.org/tv/${m[1]}` };
+  if ((m = s.match(/serializd\.com\/show\/(?:[^/?#]*-)?(\d+)(?:[/?#]|$)/i))) return { type: 'tvsite', source: 'tmdb', site: 'Serializd', url: `https://www.themoviedb.org/tv/${m[1]}` };
+  if ((m = s.match(/thetvdb\.com\/(?:\?.*\bid=(\d+)|series\/(\d+)(?:[/?#]|$))/i))) return { type: 'tvsite', source: 'tvdb', site: 'TheTVDB', tvdb: m[1] || m[2] };
+  if ((m = s.match(/thetvdb\.com\/series\/([a-z0-9-]+)/i))) return { type: 'tvsite', source: 'tvdb', site: 'TheTVDB', url: `https://thetvdb.com/series/${m[1].toLowerCase()}` };
+  if ((m = s.match(/tvtime\.com\/(?:[a-z]{2}\/)?show\/(\d+)/i))) return { type: 'tvsite', source: 'tvdb', site: 'TV Time', tvdb: m[1] };
+  if ((m = s.match(/trakt\.tv\/shows\/([a-z0-9-]+)/i))) return { type: 'trakt', slug: m[1].toLowerCase() };
+  // Stremio links carry the IMDb id (share links drop the "tt"); the link is also the Watch button.
+  if (STREMIO_HOSTS.test(hostOf(s))) {
+    if ((m = s.match(/strem\.io\/s\/(?:series|movie)\/(?:[^/?#]*-)?(\d{6,})/i))) return { type: 'imdb', id: 'tt' + m[1], watch: s };
+    if ((m = s.match(/\b(tt\d{5,})\b/i))) return { type: 'imdb', id: m[1].toLowerCase(), watch: s };
+  }
   if ((m = s.match(/\b(tt\d{5,})\b/i))) return { type: 'imdb', id: m[1].toLowerCase() };
+  if (PLATFORM_HOSTS.test(hostOf(s))) return { type: 'platform', url: s };
   if ((m = s.match(/tvmaze\.com\/shows\/(\d+)/i))) return { type: 'tvmaze', id: +m[1] };
   if ((m = s.match(/mydramalist\.com\/(\d+-[^/?#]+)/i))) return { type: 'mdl', id: m[1], url: `https://mydramalist.com/${m[1]}` };
   if (/^https?:\/\//i.test(s)) return { type: 'unknown-url' };
@@ -227,6 +363,13 @@ async function fetchOne(ref) {
     case 'mal': { const [a] = await anilistByIds({ mal: [ref.id] }); if (!a) throw new Error(t('err.malNotOnAniList')); return a; }
     case 'anilist': { const [a] = await anilistByIds({ anilist: [ref.id] }); if (!a) throw new Error(t('err.aniListNotFound')); return a; }
     case 'tvmaze': return tvmazeShow(ref.id);
+    case 'site': return animeFromSite(ref);
+    case 'tvsite': return tvFromSite(ref);
+    case 'tvdb': {
+      const s = await tvmazeLookup('thetvdb', ref.id);
+      if (!s) throw new Error(t('err.tvmazeNotFound'));
+      return s;
+    }
     case 'imdb': {
       const s = await tvmazeByImdb(ref.id);
       if (!s) throw new Error(t('err.tvmazeNotFound'));
@@ -340,4 +483,4 @@ function looksSimilar(q, show) {
   });
 }
 
-module.exports = { parseInput, fetchOne, searchAll, refresh, withMalScore, tvmazeSearch, tvmazeShow, parseTxt, matchTxtItems, json, http, sleep };
+module.exports = { parseInput, platformTitle, fetchOne, searchAll, refresh, withMalScore, tvmazeSearch, tvmazeShow, parseTxt, matchTxtItems, json, http, sleep };

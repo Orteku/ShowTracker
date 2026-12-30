@@ -6,7 +6,11 @@ let DAY_NAMES = [];
 const REFRESH_EVERY = 30 * 60e3;
 
 let D = { version: 1, shows: [], settings: {} };
-let AUTH = { mal: {}, trakt: {} };
+let AUTH = { mal: {}, anilist: {}, trakt: {} };
+// Which connected services can take this show (anime: MAL and/or AniList, series: Trakt).
+const canMal = (d) => d?.kind === 'anime' && !!d.ids?.mal && !!AUTH.mal.connected;
+const canAni = (d) => d?.kind === 'anime' && !!d.ids?.anilist && !!AUTH.anilist?.connected;
+const canTrakt = (d) => d?.kind === 'tv' && !!(d.ids?.imdb || d.ids?.tvdb) && !!AUTH.trakt.connected;
 let refreshing = false;
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -553,22 +557,21 @@ function step(show, dir) {
 
 function queueSync(show, season, from, to) {
   const d = show.data || {};
-  const canMal = d.kind === 'anime' && d.ids?.mal && AUTH.mal.connected;
-  const canTrakt = d.kind === 'tv' && (d.ids?.imdb || d.ids?.tvdb) && AUTH.trakt.connected;
-  if (!canMal && !canTrakt) return;
+  if (!canMal(d) && !canAni(d) && !canTrakt(d)) return;
   const k = `${show.key}:${season}`;
   const p = pendingSync.get(k) || { from };
   clearTimeout(p.timer);
   p.timer = setTimeout(async () => {
     pendingSync.delete(k);
     const now = show.watched[season] || 0;
-    try {
-      if (canMal) await call('malUpdate', { malId: d.ids.mal, watched: now, status: show.status || 'watching' });
-      else if (now !== p.from) await call('traktProgress', { ids: d.ids, season, from: p.from, to: now });
-      show.syncedAt = Date.now(); save();
-    } catch (e) {
-      toast(tr('toast.syncFailed', { title: titleOf(show), error: e.message }), { error: true });
+    const jobs = [];
+    if (canMal(d)) jobs.push(call('malUpdate', { malId: d.ids.mal, watched: now, status: show.status || 'watching' }));
+    if (canAni(d)) jobs.push(call('anilistUpdate', { anilistId: d.ids.anilist, watched: now, status: show.status || 'watching' }));
+    if (canTrakt(d) && now !== p.from) jobs.push(call('traktProgress', { ids: d.ids, season, from: p.from, to: now }));
+    for (const r of await Promise.allSettled(jobs)) {
+      if (r.status === 'rejected') toast(tr('toast.syncFailed', { title: titleOf(show), error: r.reason.message }), { error: true });
     }
+    if (jobs.length) { show.syncedAt = Date.now(); save(); }
   }, 1500);
   pendingSync.set(k, p);
 }
@@ -639,46 +642,59 @@ async function refreshAll({ quiet = false } = {}) {
 // (MAL website, Trakt apps) when newer than ours, adds anime from the MAL "Watching" list, and sends
 // MAL the anime it doesn't have yet. Runs on start, on refresh and after connecting (unless turned off).
 const MAL_STATUS = { completed: 'completed', dropped: 'dropped', watching: null };
+// MAL and AniList are synced the same way; only the names differ.
+const ANIME_SERVICES = {
+  mal: { name: 'MyAnimeList', list: 'malList', update: 'malUpdate', idKey: 'mal', entryId: 'malId', arg: 'malId', pushed: 'malPushed', ignore: 'syncIgnore', ref: 'mal' },
+  anilist: { name: 'AniList', list: 'anilistList', update: 'anilistUpdate', idKey: 'anilist', entryId: 'anilistId', arg: 'anilistId', pushed: 'aniPushed', ignore: 'syncIgnoreAni', ref: 'anilist' },
+};
+
+async function pullAnimeList(sv) {
+  let imported = 0;
+  try {
+    const list = await call(sv.list);
+    const byId = new Map(list.map((x) => [x[sv.entryId], x]));
+    for (const s of D.shows) {
+      const id = s.data?.kind === 'anime' && s.data.ids?.[sv.idKey];
+      if (!id) continue;
+      const e = byId.get(id);
+      if (!e) {
+        // On our board but not on the account: add it there once, with our progress.
+        if (!s[sv.pushed] && ((s.watched[1] || 0) > 0 || s.status)) {
+          s[sv.pushed] = true;
+          call(sv.update, { [sv.arg]: id, watched: s.watched[1] || 0, status: s.status || 'watching', score: s.rating || undefined }).catch(() => { s[sv.pushed] = false; });
+        }
+        continue;
+      }
+      if (e.updatedAt > (s.progressAt || 0) + 60e3 && e.watched !== (s.watched[1] || 0)) { s.watched[1] = e.watched; s.progressAt = e.updatedAt; }
+      if (e.status in MAL_STATUS && e.updatedAt > (s.statusAt || 0) + 60e3) {
+        const st = MAL_STATUS[e.status];
+        if (st !== (s.status || null)) {
+          if (st) { s.status = st; s.finishedAt = e.updatedAt; s.day = null; } else { delete s.status; delete s.finishedAt; }
+          s.statusAt = e.updatedAt;
+        }
+        if (e.score && e.score !== s.rating) { s.rating = e.score; s.statusAt = e.updatedAt; }
+      }
+    }
+    const ignore = new Set(S()[sv.ignore] || []);
+    for (const x of list) {
+      const id = x[sv.entryId];
+      if (x.status !== 'watching' || ignore.has(id) || D.shows.some((s) => s.data?.ids?.[sv.idKey] === id)) continue;
+      try {
+        const d = await call('fetchOne', { type: sv.ref, id });
+        if (duplicateOf(d)) continue;
+        const show = makeShow(d); show.watched[1] = x.watched; show.progressAt = x.updatedAt; show.statusAt = x.updatedAt; show[sv.pushed] = true;
+        D.shows.push(show); imported++;
+      } catch {}
+    }
+  } catch (e) { toast(`${sv.name}: ${e.message}`, { error: true }); }
+  return imported;
+}
+
 async function pullAccounts({ force = false } = {}) {
   if (!force && S().autoSync === false) return 0;
   let imported = 0;
-  if (AUTH.mal.connected) {
-    try {
-      const list = await call('malList');
-      const byId = new Map(list.map((x) => [x.malId, x]));
-      for (const s of D.shows) {
-        if (s.data?.kind !== 'anime' || !s.data.ids?.mal) continue;
-        const e = byId.get(s.data.ids.mal);
-        if (!e) {
-          // On our board but not on MAL: add it there once, with our progress.
-          if (!s.malPushed && ((s.watched[1] || 0) > 0 || s.status)) {
-            s.malPushed = true;
-            call('malUpdate', { malId: s.data.ids.mal, watched: s.watched[1] || 0, status: s.status || 'watching', score: s.rating || undefined }).catch(() => { s.malPushed = false; });
-          }
-          continue;
-        }
-        if (e.updatedAt > (s.progressAt || 0) + 60e3 && e.watched !== (s.watched[1] || 0)) { s.watched[1] = e.watched; s.progressAt = e.updatedAt; }
-        if (e.status in MAL_STATUS && e.updatedAt > (s.statusAt || 0) + 60e3) {
-          const st = MAL_STATUS[e.status];
-          if (st !== (s.status || null)) {
-            if (st) { s.status = st; s.finishedAt = e.updatedAt; s.day = null; } else { delete s.status; delete s.finishedAt; }
-            s.statusAt = e.updatedAt;
-          }
-          if (e.score && e.score !== s.rating) { s.rating = e.score; s.statusAt = e.updatedAt; }
-        }
-      }
-      const ignore = new Set(S().syncIgnore || []);
-      for (const x of list) {
-        if (x.status !== 'watching' || ignore.has(x.malId) || D.shows.some((s) => s.data?.ids?.mal === x.malId)) continue;
-        try {
-          const d = await call('fetchOne', { type: 'mal', id: x.malId });
-          if (duplicateOf(d)) continue;
-          const show = makeShow(d); show.watched[1] = x.watched; show.progressAt = x.updatedAt; show.statusAt = x.updatedAt; show.malPushed = true;
-          D.shows.push(show); imported++;
-        } catch {}
-      }
-    } catch (e) { toast(`MyAnimeList: ${e.message}`, { error: true }); }
-  }
+  if (AUTH.mal.connected) imported += await pullAnimeList(ANIME_SERVICES.mal);
+  if (AUTH.anilist?.connected) imported += await pullAnimeList(ANIME_SERVICES.anilist);
   if (AUTH.trakt.connected) {
     try {
       const list = await call('traktWatched');
@@ -722,11 +738,10 @@ function migrate() {
 async function syncStatus(show, { status, rating, wasDropped }) {
   const d = show.data || {};
   const jobs = [];
-  if (d.kind === 'anime' && d.ids?.mal && AUTH.mal.connected) {
-    const t = track(show);
-    jobs.push(call('malUpdate', { malId: d.ids.mal, watched: t.watched, status: status || 'watching', score: rating === undefined ? undefined : rating || 0 }));
-  }
-  if (d.kind === 'tv' && (d.ids?.imdb || d.ids?.tvdb) && AUTH.trakt.connected) {
+  const score = rating === undefined ? undefined : rating || 0;
+  if (canMal(d)) jobs.push(call('malUpdate', { malId: d.ids.mal, watched: track(show).watched, status: status || 'watching', score }));
+  if (canAni(d)) jobs.push(call('anilistUpdate', { anilistId: d.ids.anilist, watched: track(show).watched, status: status || 'watching', score }));
+  if (canTrakt(d)) {
     if (rating !== undefined) jobs.push(call('traktRate', { ids: d.ids, rating: rating || null }));
     if (status === 'dropped') jobs.push(call('traktDrop', { ids: d.ids, dropped: true }));
     else if (wasDropped) jobs.push(call('traktDrop', { ids: d.ids, dropped: false }));
@@ -740,9 +755,8 @@ async function syncStatus(show, { status, rating, wasDropped }) {
 // Where the show's status and score will be sent, for the note in the dialog.
 function syncTarget(show) {
   const d = show.data || {};
-  if (d.kind === 'anime' && d.ids?.mal && AUTH.mal.connected) return 'MyAnimeList';
-  if (d.kind === 'tv' && (d.ids?.imdb || d.ids?.tvdb) && AUTH.trakt.connected) return 'Trakt';
-  return null;
+  const names = [canMal(d) && 'MyAnimeList', canAni(d) && 'AniList', canTrakt(d) && 'Trakt'].filter(Boolean);
+  return names.length ? new Intl.ListFormat(I18N.locale || undefined, { type: 'conjunction' }).format(names) : null;
 }
 
 function setStatus(show, status, rating) {
@@ -933,8 +947,11 @@ function confirmDelete(show) {
   dlg.addEventListener('close', () => {
     if (dlg.returnValue === 'delete') {
       const i = D.shows.indexOf(show); D.shows.splice(i, 1);
-      // Don't bring it back from the MAL "Watching" list on the next sync.
-      const mal = show.data?.ids?.mal; if (mal) { S().syncIgnore ||= []; if (!S().syncIgnore.includes(mal)) S().syncIgnore.push(mal); }
+      // Don't bring it back from the MAL / AniList "Watching" list on the next sync.
+      for (const sv of Object.values(ANIME_SERVICES)) {
+        const id = show.data?.ids?.[sv.idKey];
+        if (id) { S()[sv.ignore] ||= []; if (!S()[sv.ignore].includes(id)) S()[sv.ignore].push(id); }
+      }
       save(); render();
       toast(tr('toast.deleted', { title: titleOf(show) }), { action: { label: tr('action.undo'), fn: () => { D.shows.splice(i, 0, show); save(); render(); } } });
     }
@@ -1019,6 +1036,34 @@ async function fullFromCandidate(c) {
   return call('fetchOne', { type: 'tvmaze', id: c.ids.tvmaze });
 }
 
+// Adds the show with the pasted platform link as its Watch button. Already on the board: just set the link.
+function addWithWatch(d, watch) {
+  if (!watch) return addShow(d);
+  const dup = duplicateOf(d);
+  if (dup) {
+    dup.watchUrl = watch; dup.platform = null; save(); render(); flash(dup.key);
+    toast(tr('toast.watchSet', { title: titleOf(dup), name: platformByUrl(watch)?.name || '' }));
+    return dup;
+  }
+  return addShow(d, { watchUrl: watch });
+}
+
+function askTitle(url) {
+  return new Promise((resolve) => {
+    const name = platformByUrl(url)?.name || '';
+    const signal = openDialog(dlg, `<form method="dialog" class="dform">
+      <h1>${trh('askTitle.title')}</h1>
+      <p class="muted">${trh('askTitle.body', { name })}</p>
+      <label>${trh('askTitle.label')}<input name="q" required autocomplete="off" autofocus></label>
+      <div class="actions"><button value="cancel" class="btn" formnovalidate>${trh('btn.cancel')}</button><button value="ok" class="btn primary">${trh('askTitle.search')}</button></div>
+    </form>`);
+    dlg.addEventListener('close', () => {
+      const q = dlg.querySelector('[name=q]')?.value.trim();
+      resolve(dlg.returnValue === 'ok' && q ? q : null);
+    }, { once: true, signal });
+  });
+}
+
 /* ----- Add form ----- */
 
 $('#add-form').addEventListener('submit', async (e) => {
@@ -1027,14 +1072,20 @@ $('#add-form').addEventListener('submit', async (e) => {
   if (!v) return;
   const btn = e.submitter || $('#add-form button'); btn.disabled = true; btn.textContent = tr('header.searching');
   try {
-    const r = await call('resolve', v);
-    if (r.show) { addShow(r.show); input.value = ''; }
+    let r = await call('resolve', v);
+    // A platform link whose page doesn't say the title: ask for it, keep the link for "Watch".
+    if (r.needTitle) {
+      const q = await askTitle(r.watch);
+      if (!q) return;
+      r = { ...(await call('resolve', q)), watch: r.watch, q };
+    }
+    if (r.show) { addWithWatch(r.show, r.watch); input.value = ''; }
     else {
-      const c = await pickFromCandidates(r.candidates, { title: r.mdl ? tr('pick.mdlBlocked') : tr('pick.results', { q: v }) });
+      const c = await pickFromCandidates(r.candidates, { title: r.mdl ? tr('pick.mdlBlocked') : tr('pick.results', { q: r.q || v }) });
       if (c) {
         const d = await fullFromCandidate(c);
         if (r.mdl) { d.info = { label: 'MDL', url: r.mdl }; d.links = { ...d.links, mdl: r.mdl }; }
-        addShow(d); input.value = '';
+        addWithWatch(d, r.watch); input.value = '';
       }
     }
   } catch (err) {
@@ -1110,6 +1161,7 @@ async function importTxt() {
 async function openSettings() {
   AUTH = await call('authStatus').catch(() => AUTH);
   const redirect = await call('malRedirect').catch(() => '');
+  const aniRedirect = await call('anilistRedirect').catch(() => '');
   const version = await call('appVersion').catch(() => '');
   const c = S().creds || {};
   const autoName = I18N.available.find((l) => l.code === I18N.auto)?.name || I18N.auto;
@@ -1144,10 +1196,11 @@ async function openSettings() {
     <fieldset><legend>${trh('settings.accounts')}</legend>
       <p class="muted">${trh('settings.accountsHint')}</p>
       ${acc('mal', tr('settings.mal'), AUTH.mal)}
+      ${acc('anilist', tr('settings.anilist'), AUTH.anilist || {})}
       ${acc('trakt', tr('settings.trakt'), AUTH.trakt)}
       <div class="acc">
         <label class="inline"><input type="checkbox" name="autoSync" ${S().autoSync === false ? '' : 'checked'}> ${trh('settings.autoSync')}</label>
-        ${AUTH.mal.connected || AUTH.trakt.connected ? `<button type="button" class="btn small" data-set="sync-now">${trh('settings.syncNow')}</button>` : ''}
+        ${AUTH.mal.connected || AUTH.anilist?.connected || AUTH.trakt.connected ? `<button type="button" class="btn small" data-set="sync-now">${trh('settings.syncNow')}</button>` : ''}
       </div>
     </fieldset>
     <fieldset><legend>${trh('settings.data')}</legend>
@@ -1164,15 +1217,17 @@ async function openSettings() {
         <button type="button" class="btn small" data-set="update">${trh(UPDATE.status === 'ready' ? 'update.restart' : UPDATE.status === 'available' ? 'update.download' : 'settings.checkUpdates')}</button>
       </div>
     </fieldset>
-    ${AUTH.mal.builtin && AUTH.trakt.builtin ? '' : `<details class="adv"><summary>${trh('settings.dev')}</summary>
+    ${AUTH.mal.builtin && AUTH.trakt.builtin && AUTH.anilist?.builtin ? '' : `<details class="adv"><summary>${trh('settings.dev')}</summary>
       <p class="muted">${trh('settings.devHint')}</p>
       <p class="muted">${trh('settings.devMal', { link: link('https://myanimelist.net/apiconfig', 'myanimelist.net/apiconfig'), redirect: rawHtml(`<code>${esc(redirect)}</code>`) })}<br>
-      ${trh('settings.devTrakt', { link: link('https://trakt.tv/oauth/applications', 'trakt.tv/oauth/applications') })}</p>
+      ${trh('settings.devTrakt', { link: link('https://trakt.tv/oauth/applications', 'trakt.tv/oauth/applications') })}<br>
+      ${trh('settings.devAniList', { link: link('https://anilist.co/settings/developer', 'anilist.co/settings/developer'), redirect: rawHtml(`<code>${esc(aniRedirect)}</code>`) })}</p>
       <div class="two">
         <label>MAL Client ID<input name="malClientId" value="${esc(c.malClientId || '')}" autocomplete="off"></label>
         <label><span>MAL Client Secret <small>${trh('settings.optional')}</small></span><input name="malClientSecret" type="password" value="${esc(c.malClientSecret || '')}" autocomplete="off"></label>
         <label>Trakt Client ID<input name="traktClientId" value="${esc(c.traktClientId || '')}" autocomplete="off"></label>
         <label><span>Trakt Client Secret <small>${trh('settings.optional')}</small></span><input name="traktClientSecret" type="password" value="${esc(c.traktClientSecret || '')}" autocomplete="off"></label>
+        <label>AniList Client ID<input name="anilistClientId" value="${esc(c.anilistClientId || '')}" autocomplete="off"></label>
       </div>
     </details>`}
     <div class="actions"><button value="close" class="btn primary" autofocus>${trh('btn.close')}</button></div>
@@ -1189,7 +1244,7 @@ async function openSettings() {
     const lang = f.get('lang');
     const langChanged = (S().lang || 'auto') !== lang;
     if (lang === 'auto') delete S().lang; else S().lang = lang;
-    if (f.has('malClientId')) S().creds = Object.fromEntries(['malClientId', 'malClientSecret', 'traktClientId', 'traktClientSecret'].map((k) => [k, (f.get(k) || '').trim()]));
+    if (f.has('malClientId')) S().creds = Object.fromEntries(['malClientId', 'malClientSecret', 'traktClientId', 'traktClientSecret', 'anilistClientId'].map((k) => [k, (f.get(k) || '').trim()]));
     await window.api.save(D);
     if (langChanged) { await setLanguage(S().lang); if (e?.type === 'change') { openSettings(); return; } }
     render();
@@ -1204,6 +1259,8 @@ async function openSettings() {
     try {
       if (a === 'mal-on') { b.disabled = true; b.textContent = tr('settings.waitingBrowser'); AUTH = await call('malConnect'); toast(tr('settings.malConnected')); openSettings(); await syncNow(); }
       else if (a === 'mal-off') { AUTH = await call('malDisconnect'); openSettings(); }
+      else if (a === 'anilist-on') { b.disabled = true; b.textContent = tr('settings.waitingBrowser'); AUTH = await call('anilistConnect'); toast(tr('settings.anilistConnected')); openSettings(); await syncNow(); }
+      else if (a === 'anilist-off') { AUTH = await call('anilistDisconnect'); openSettings(); }
       else if (a === 'trakt-on') { await traktConnect(); openSettings(); }
       else if (a === 'trakt-off') { AUTH = await call('traktDisconnect'); openSettings(); }
       else if (a === 'sync-now') { dlg.close(); await syncNow(); }
@@ -1395,11 +1452,12 @@ window.api.onMaximized((v) => document.documentElement.classList.toggle('maximiz
   await loadI18n(S().lang).catch((e) => console.error(e));
   setupLocale();
   AUTH = await call('authStatus').catch(() => AUTH);
-  UPDATE = await call('updateState').catch(() => UPDATE);
+  // The check may have finished before this page was listening: show its notice now.
+  onUpdateState(await call('updateState').catch(() => UPDATE));
   render();
   checkPremieres();
   if (D.shows.length && (!S().lastRefresh || Date.now() - S().lastRefresh > 10 * 60e3)) refreshAll({ quiet: true });
-  else if (AUTH.mal.connected || AUTH.trakt.connected) pullAccounts().then((n) => { save(); render(); return n; });
+  else if (AUTH.mal.connected || AUTH.anilist?.connected || AUTH.trakt.connected) pullAccounts().then((n) => { save(); render(); return n; });
   setInterval(() => refreshAll({ quiet: true }), REFRESH_EVERY);
   // Re-render every minute so countdowns and amber/red states stay current.
   setInterval(() => { if (!document.querySelector('dialog[open]') && !dragKey) render(); checkPremieres(); }, 60e3);

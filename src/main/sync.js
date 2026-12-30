@@ -1,5 +1,6 @@
 'use strict';
-// Optional account connections: MyAnimeList (OAuth2 + PKCE) and Trakt (device code + PKCE S256).
+// Optional account connections: MyAnimeList (OAuth2 + PKCE), AniList (OAuth2 implicit grant: a
+// public client, no secret) and Trakt (device code + PKCE S256).
 // Trakt apps created since Oct 2026 get no client secret: it is sent only when one is configured.
 // Tokens never reach the renderer; they live encrypted in the auth store.
 
@@ -11,6 +12,9 @@ const { t } = require('./i18n');
 
 const MAL_PORT = 47615;
 const MAL_REDIRECT = `http://localhost:${MAL_PORT}/callback`;
+const ANILIST_REDIRECT = `http://localhost:${MAL_PORT}/anilist`;
+const ANILIST_STATUS = { watching: 'CURRENT', completed: 'COMPLETED', dropped: 'DROPPED' };
+const ANILIST_STATUS_BACK = { CURRENT: 'watching', REPEATING: 'watching', COMPLETED: 'completed', DROPPED: 'dropped', PAUSED: 'on_hold', PLANNING: 'plan_to_watch' };
 const TRAKT_AUTH = 'https://auth.trakt.tv';
 
 function b64url(buf) { return buf.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
@@ -23,10 +27,11 @@ class Sync {
   }
 
   status() {
-    const mal = this.auth.get('mal'); const trakt = this.auth.get('trakt'); const c = this.getCreds();
+    const mal = this.auth.get('mal'); const trakt = this.auth.get('trakt'); const ani = this.auth.get('anilist'); const c = this.getCreds();
     const b = this.getBuiltin();
     return {
       mal: { connected: !!mal, user: mal?.user || null, configured: !!c.mal.clientId, builtin: b.mal },
+      anilist: { connected: !!ani, user: ani?.user || null, configured: !!c.anilist?.clientId, builtin: b.anilist },
       trakt: { connected: !!trakt, user: trakt?.user || null, configured: !!c.trakt.clientId, builtin: b.trakt },
     };
   }
@@ -121,6 +126,92 @@ class Sync {
       const r = await this.#mal('GET', path);
       for (const d of r.data) items.push({ malId: d.node.id, title: d.node.title, watched: d.list_status.num_episodes_watched, status: d.list_status.status, score: d.list_status.score || 0, updatedAt: Date.parse(d.list_status.updated_at) || 0 });
       path = r.paging?.next ? r.paging.next.replace('https://api.myanimelist.net/v2', '') : null;
+    }
+    return items;
+  }
+
+  /* ---------------- AniList ---------------- */
+
+  // AniList sends the token in the URL fragment, which never reaches a server: the callback page
+  // reads it and hands it to our local server.
+  async anilistConnect() {
+    const { clientId } = this.getCreds().anilist || {};
+    if (!clientId) throw new Error(t('err.anilistNoClientId'));
+    const token = await new Promise((resolve, reject) => {
+      const servers = [];
+      const done = (err, v) => { clearTimeout(timer); servers.forEach((s) => s.close()); err ? reject(err) : resolve(v); };
+      const page = (msg, script = '') => `<!doctype html><meta charset="utf-8"><title>ShowTracker</title><body style="font:16px system-ui;background:#111;color:#eee;display:grid;place-items:center;height:90vh"><p id="m">${msg}</p>${script}`;
+      const handler = (rq, rs) => {
+        const u = new URL(rq.url, ANILIST_REDIRECT);
+        if (u.pathname === '/anilist') {
+          rs.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(page('…', `<script>
+            const p = new URLSearchParams(location.hash.slice(1));
+            fetch('/anilist/token?' + new URLSearchParams({ t: p.get('access_token') || '', e: p.get('expires_in') || '', err: new URLSearchParams(location.search).get('error') || '' }))
+              .then((r) => r.text()).then((h) => { document.getElementById('m').textContent = h; });
+          </script>`));
+          return;
+        }
+        if (u.pathname !== '/anilist/token') { rs.writeHead(404).end(); return; }
+        const tok = u.searchParams.get('t');
+        rs.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' }).end(t(tok ? 'authPage.okAniList' : 'authPage.fail'));
+        tok ? done(null, { access: tok, expiresAt: Date.now() + (Number(u.searchParams.get('e')) || 365 * 86400) * 1000 }) : done(new Error(t('err.anilistRejected')));
+      };
+      let listening = 0;
+      for (const host of ['127.0.0.1', '::1']) {
+        const s = http.createServer(handler);
+        s.on('error', () => {});
+        s.listen(MAL_PORT, host, () => {
+          if (++listening === 1) shell.openExternal(`https://anilist.co/api/v2/oauth/authorize?client_id=${encodeURIComponent(clientId)}&response_type=token`);
+        });
+        servers.push(s);
+      }
+      const timer = setTimeout(() => done(new Error(t('err.malTimeout'))), 5 * 60 * 1000);
+    });
+    this.auth.set('anilist', token);
+    let me;
+    try { me = await this.#ani('query { Viewer { id name } }'); } catch (e) { this.auth.del('anilist'); throw e; }
+    this.auth.set('anilist', { ...token, user: me.Viewer.name, userId: me.Viewer.id });
+    return this.status();
+  }
+
+  anilistDisconnect() { this.auth.del('anilist'); return this.status(); }
+
+  async #ani(query, variables = {}) {
+    const a = this.auth.get('anilist');
+    if (!a) throw new Error(t('err.anilistNotConnected'));
+    if (Date.now() > a.expiresAt) { this.auth.del('anilist'); throw new Error(t('err.anilistExpired')); }
+    try {
+      const r = await json('https://graphql.anilist.co', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${a.access}`, 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ query, variables }),
+      });
+      if (r.errors?.length) throw new Error(r.errors[0].message);
+      return r.data;
+    } catch (e) {
+      if (e.status === 401) { this.auth.del('anilist'); throw new Error(t('err.anilistExpired')); }
+      throw e;
+    }
+  }
+
+  // status: watching | completed | dropped. score: 1-10, or 0 to clear it; left out = unchanged.
+  async anilistUpdate({ anilistId, watched, status = 'watching', score }) {
+    const vars = { mediaId: anilistId, status: ANILIST_STATUS[status] || 'CURRENT' };
+    if (watched != null) vars.progress = watched;
+    if (score != null) vars.scoreRaw = score * 10; // 0-100 whatever score format the user picked
+    const r = await this.#ani(`mutation ($mediaId: Int, $status: MediaListStatus, $progress: Int, $scoreRaw: Int) {
+      SaveMediaListEntry(mediaId: $mediaId, status: $status, progress: $progress, scoreRaw: $scoreRaw) { updatedAt } }`, vars);
+    return { updatedAt: (r.SaveMediaListEntry?.updatedAt || 0) * 1000 || Date.now() };
+  }
+
+  // The whole anime list, in the same shape as malList (status names included).
+  async anilistList() {
+    const a = this.auth.get('anilist');
+    const r = await this.#ani(`query ($userId: Int) { MediaListCollection(userId: $userId, type: ANIME) {
+      lists { entries { mediaId status progress score(format: POINT_10) updatedAt } } } }`, { userId: a.userId });
+    const items = [];
+    for (const l of r.MediaListCollection?.lists || []) {
+      for (const e of l.entries) items.push({ anilistId: e.mediaId, watched: e.progress || 0, status: ANILIST_STATUS_BACK[e.status] || e.status, score: Math.round(e.score || 0), updatedAt: (e.updatedAt || 0) * 1000 });
     }
     return items;
   }
@@ -224,6 +315,13 @@ class Sync {
     return this.#traktPost(to > from ? '/sync/history' : '/sync/history/remove', { shows: [show] });
   }
 
+  // Public show lookup (no account needed): trakt.tv/shows/<slug> → { imdb, tvdb, … }.
+  async traktShowIds(slug) {
+    if (!this.getCreds().trakt?.clientId) throw new Error(t('err.linkNotFound', { site: 'Trakt' }));
+    const r = await json(`https://api.trakt.tv/shows/${encodeURIComponent(slug)}`, { headers: this.#traktHeaders() });
+    return r.ids || {};
+  }
+
   // Rates the whole show 1-10; null removes the rating.
   async traktRate({ ids, rating }) {
     const show = { ids: this.#traktIds(ids) };
@@ -248,4 +346,4 @@ class Sync {
   }
 }
 
-module.exports = { Sync, MAL_REDIRECT };
+module.exports = { Sync, MAL_REDIRECT, ANILIST_REDIRECT };
